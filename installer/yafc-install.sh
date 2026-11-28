@@ -43,9 +43,12 @@ M=$USB/yafc-payload
 REPORT=$USB/yafc-install
 MP=${YAFC_MP:-/fs/mp}
 DATA=${YAFC_DATA:-/fs/rwdata/yafc}
-BASEDEV=${YAFC_BASEDEV:-/dev/hd0t178}
+BASEDEV=${YAFC_BASEDEV-}   # empty: detect_base picks the one hd partition mounted at $MP
 SCRATCH=${YAFC_SCRATCH:-/fs/tmpfs/yafc-hmi}
 IMGDIR=${YAFC_IMGDIR:-/fs/images}
+LOGO_IMG=$IMGDIR/station_logos.img
+LOGO_DIR=$MP/resources/station_logo/Logo
+LOGO0=0   # 1 when the unit mounted the station logo image below $MP at the start
 IMG=$IMGDIR/overlay_00--yafc.img
 DEV=${YAFC_HMI_DEV:-/dev/yafchmi0}
 CONFIG=$DATA/camera.conf
@@ -204,7 +207,46 @@ mounts_at() {  # the lines mounted exactly at $1; fails if anything is mounted b
     END { if (nested) exit 1 }
   '
 }
-mp_lines() { mounts_at "$MP"; }
+# The one mount allowed below $MP is the stock station logo image, read-only.
+mp_lines() {
+  table=$(mount 2>> "$LOG") || return 1
+  printf '%s\n' "$table" | awk -v root="$MP" -v dir="$LOGO_DIR" -v img="$LOGO_IMG" '
+    $2 == "on" && $3 == root { print }
+    $2 == "on" && $3 == dir && $1 == img && $4 == "type" && $5 == "qnx6" &&
+      (NF == 5 || (NF == 6 && $6 == "(ro)")) && ++logos == 1 { next }
+    $2 == "on" && index($3, root "/") == 1 { nested = 1 }
+    END { if (nested) exit 1 }
+  '
+}
+# The logo image is not an overlay layer. A mount below the layers blocks popping
+# them, so it is unmounted first and mounted back last with the unit's own options.
+logo_line() {
+  table=$(mount 2>> "$LOG") || return 1
+  printf '%s\n' "$table" | awk -v dir="$LOGO_DIR" '$2 == "on" && $3 == dir'
+}
+logo_unmount() {
+  logo_now=$(logo_line) || return 1
+  if [ -n "$logo_now" ]; then
+    umount "$LOGO_DIR" 2>> "$LOG" && say "unmounted $LOGO_IMG" || return 1
+  fi
+}
+logo_restore() {
+  [ "$LOGO0" = 1 ] || return 0
+  logo_now=$(logo_line) || return 1
+  if [ -z "$logo_now" ]; then
+    mount -b -r -t qnx6 -o snapshot=0,noatime "$LOGO_IMG" "$LOGO_DIR" 2>> "$LOG" || return 1
+    say "remounted $LOGO_IMG" || return 1
+  fi
+  logo_now=$(logo_line) && [ -n "$logo_now" ] && mp_lines >/dev/null
+}
+# The base is the one /dev/hdNtM partition mounted at $MP; its number differs between units.
+detect_base() {
+  [ -z "${YAFC_BASEDEV-}" ] || return 0
+  table=$(mount 2>> "$LOG") || return 0
+  BASEDEV=$(printf '%s\n' "$table" | awk -v mp="$MP" '
+    $2 == "on" && $3 == mp && $1 ~ "^/dev/hd[0-9]+t[0-9]+$" { dev = $1; n++ }
+    END { if (n != 1) exit 1; print dev }') || BASEDEV=
+}
 # Only the base device, last, and read-only image layers belong in this transaction.
 validate_stack() {
   printf '%s\n' "$1" | awk -v mp="$MP" -v base="$BASEDEV" -v images="$IMGDIR/" '
@@ -226,6 +268,7 @@ base_only() {
 
 reduce_mounts() {  # reduce_mounts EXPECTED: pop layers until only the base remains
   expected=$1
+  logo_unmount || { MOUNT_ERROR="cannot unmount the station logo image $LOGO_IMG"; return 1; }
   while :; do
     actual=$(mp_lines) && [ "$actual" = "$expected" ] ||
       { MOUNT_ERROR="mount stack changed during reduction"; return 1; }
@@ -247,6 +290,7 @@ prefix_names() {
 }
 replay_mounts() {
   wanted=$1
+  logo_unmount || return 1
   actual=$(mp_lines) && validate_stack "$actual" || return 1
   count=$(printf '%s\n' "$actual" | awk 'END {print NR-1}')
   [ "$(names "$actual")" = "$(prefix_names "$wanted" "$count")" ] || return 1
@@ -259,11 +303,12 @@ replay_mounts() {
       [ "$(names "$actual")" = "$(prefix_names "$wanted" "$count")" ] || return 1
     say "remounted $next_layer" || return 1
   done
+  logo_restore
 }
 # Exact order or nothing: a busy layer is reported, never forced around.
 restore_stack() {
   current=$(mp_lines) && validate_stack "$current" || return 1
-  [ "$current" != "$1" ] || return 0
+  [ "$current" != "$1" ] || { logo_restore; return; }
   replay_mounts "$1" && return 0
   current=$(mp_lines) && reduce_mounts "$current" && replay_mounts "$1"
 }
@@ -625,7 +670,7 @@ read_pair() {
 }
 
 seal() {
-  for part in before owner.before mounts layers scripts; do sha "$1/$part" || return 1; done
+  for part in before owner.before mounts logo layers scripts; do sha "$1/$part" || return 1; done
 }
 
 # Persist the exact previous files, mount order, other-layer digests and script
@@ -637,6 +682,7 @@ snapshot() {
   if printf '%s\n' "$before_record" > "$prepare/before" &&
      printf '%s\n' "$before_owner" > "$prepare/owner.before" &&
      printf '%s\n' "$MOUNTS0" > "$prepare/mounts" &&
+     printf '%s\n' "$LOGO0" > "$prepare/logo" &&
      printf '%s\n' "$LAYERS" > "$prepare/layers" &&
      printf '%s\n' "$SUMS0" > "$prepare/scripts" &&
      cp "$SLOT" "$prepare/slot" && [ "$(sha "$prepare/slot")" = "$before_slot" ] &&
@@ -669,6 +715,7 @@ load_journal() {
   # An absent owner record is only valid for the clean, recorded stock slot.
   [ "$before_owner" != - ] || [ "$before_slot $before_old $before_image" = "$FACTORY - -" ] || return 1
   MOUNTS0=$(cat "$JOURNAL/mounts") && validate_stack "$MOUNTS0" &&
+    LOGO0=$(cat "$JOURNAL/logo") && { [ "$LOGO0" = 0 ] || [ "$LOGO0" = 1 ]; } &&
     LAYERS=$(cat "$JOURNAL/layers") && SUMS0=$(cat "$JOURNAL/scripts") && [ -n "$SUMS0" ] || return 1
   next_slot=$before_slot next_old=$before_old next_image=$before_image next_owner=$before_owner
   if exists "$JOURNAL/after"; then
@@ -718,7 +765,7 @@ rollback() {
   load_journal && verify_layers && known_pair || return 1
   recovery_stack=$(mp_lines) && validate_stack "$recovery_stack" || return 1
   if [ "$recovery_stack" = "$MOUNTS0" ] && unchanged_pair && [ "$base_dirty" = 0 ]; then
-    check_scripts "$SUMS0"
+    logo_restore && check_scripts "$SUMS0"
     return
   fi
   reduce_mounts "$recovery_stack" && known_pair || return 1
@@ -749,7 +796,7 @@ settle_journal() {
     FAILMSG="transaction rename completed but commit durability is unknown; inspect $settled"
     return 1
   fi
-  for part in before owner.before mounts layers scripts seal slot old image after after.new; do
+  for part in before owner.before mounts logo layers scripts seal slot old image after after.new; do
     if exists "$settled/$part"; then
       plain "$settled/$part" && rm "$settled/$part" ||
         { say "warning: settled journal retained at $settled"; return 0; }
@@ -824,6 +871,7 @@ mkdir -p "$DATA" && directory "$DATA" && directory "$IMGDIR" || die "invalid sto
   die "installer lock exists or is inaccessible; a restart clears a stale lock" 3
 trap finish EXIT
 trap 'abort "installer interrupted at $PHASE" 5' HUP INT TERM
+detect_base
 
 # --- recover: journaled previous state, authenticated, or nothing -----------------
 if [ "$MODE" = recover ]; then
@@ -838,8 +886,14 @@ fi
 
 ! exists "$JOURNAL" ||
   abort "pending transaction from an interrupted request; preserve the logs and use RUN-YAFC-RECOVER" 3
-stack0=$(mp_lines) && validate_stack "$stack0" || abort "unexpected mount stack" 3
+stack0=$(mp_lines) && validate_stack "$stack0" || {
+  say "mount table at refusal (base device: ${BASEDEV:-not found}):"
+  mount 2>&1 | while IFS= read -r row; do say "mount: $row"; done
+  abort "unexpected mount stack: expected one hd partition and read-only boot images at $MP, with only the station logo image allowed below it; the full mount table is in install.log" 3
+}
 MOUNTS0=$stack0
+logo_now=$(logo_line) || abort "unexpected mount stack: cannot read the mount table" 3
+[ -z "$logo_now" ] || LOGO0=1
 read_pair || abort "active slot, stock backup, image or ownership record is not a plain readable file" 3
 before_slot=$have_slot before_old=$have_old before_image=$have_image before_owner=$have_owner
 before_record="YAFC1 $FACTORY $before_slot $before_old $before_image"

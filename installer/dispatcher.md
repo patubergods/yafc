@@ -40,7 +40,12 @@ The worker refuses, with nothing changed, when the slot is not the recorded stoc
 YAFC ownership record matches it, when a `libRCN_DiagnosticsOld.so` or `overlay_00--yafc.img`
 exists that YAFC did not record as its own, when another boot overlay provides one of the four
 QML targets, the slot or the preserved name, when a pending journal exists (except `recover`),
-and when the mount stack holds anything but the base device and read-only `/fs/images` overlays.
+and when the mount stack holds anything but one `/dev/hdNtM` base partition and read-only
+`/fs/images` overlays. The one other mount allowed below `/fs/mp` is the unit's own
+`/fs/images/station_logos.img` (read-only, at `/fs/mp/resources/station_logo/Logo`). The worker
+unmounts it before popping the layers and mounts it back last, with the stock options
+`-b -r -t qnx6 -o snapshot=0,noatime`. The base partition is detected, not assumed. On a refusal
+the full `mount` table is written to `install.log`.
 
 The install is all or nothing. An HMI refusal (missing fragment, stale or duplicate anchor,
 missing stock file, image build or read-back failure) stops before the slot is written. A failure

@@ -107,6 +107,14 @@ case "${1-}" in
           echo "$d on $SLOT_MP type qnx6 ($flags)"
         fi
       done < "$S"
+      if [ -f "$FAKE/logo" ]; then
+        if [ -n "${FAKE_BARE_MOUNT-}" ]; then
+          echo "$YAFC_IMGDIR/station_logos.img on $SLOT_MP/resources/station_logo/Logo type qnx6 "
+        else
+          echo "$YAFC_IMGDIR/station_logos.img on $SLOT_MP/resources/station_logo/Logo type qnx6 (ro)"
+        fi
+      fi
+      [ ! -f "$FAKE/extra" ] || cat "$FAKE/extra"
       if [ -f "$FAKE/image-mode" ]; then
         if [ -n "${FAKE_BARE_MOUNT-}" ]; then
           echo "$(cat "$FAKE/image-src") on $YAFC_SCRATCH/mnt type qnx6 "
@@ -137,6 +145,11 @@ case "${1-}" in
         fi
         echo "$5" > "$FAKE/image-src"
         echo ro > "$FAKE/image-mode"
+      elif [ "$#" = 8 ] && [ "$2 $3 $4 $5 $6" = "-r -t qnx6 -o snapshot=0,noatime" ]; then
+        # The unit's own station logo mount: the exact stock options, below the layers.
+        [ "$7" = "$YAFC_IMGDIR/station_logos.img" ] && [ "$8" = "$SLOT_MP/resources/station_logo/Logo" ] || exit 1
+        [ -f "$7" ] && [ ! -f "$FAKE/logo" ] || exit 1
+        : > "$FAKE/logo"
       else
         [ "$#" = 8 ] && [ "$2 $3 $4 $5 $6" = "-r -t qnx6 -o before" ] && [ "$8" = "$SLOT_MP" ]
         [ -f "$7" ]
@@ -220,8 +233,12 @@ if [ "$1" = "$YAFC_SCRATCH/mnt" ]; then
   fi
   mkdir "$1"
   /bin/rm "$FAKE/image-mode" "$FAKE/image-src"
+elif [ "$1" = "$SLOT_MP/resources/station_logo/Logo" ]; then
+  [ -f "$FAKE/logo" ] || exit 1
+  /bin/rm "$FAKE/logo"
 else
   [ "$1" = "$SLOT_MP" ]
+  [ ! -f "$FAKE/logo" ]   # a mount below the layers keeps them busy
   read -r top < "$FAKE/stack"
   [ "$top" != /dev/hd0t178 ]
   if grep -qxF "$top" "$FAKE/busy"; then exit 1; fi
@@ -351,7 +368,8 @@ class Rig:
         self.ydata = self.data / "yafc"
 
     def reset(self, live=VENDOR, preserved=None, stack=None, busy=(), payload=True, probe="ok",
-              hmi=True, stock=None, fragments=True, images=(), owned=False, overlays=None):
+              hmi=True, stock=None, fragments=True, images=(), owned=False, overlays=None,
+              base=BASE, logo=False):
         for d in (self.usb, self.mp, self.fake, self.data):
             shutil.rmtree(d, ignore_errors=True)
         (self.usb / "SyncMyMod").mkdir(parents=True)
@@ -394,8 +412,9 @@ class Rig:
                 shutil.rmtree(self.usb / "yafc-payload/hmi", ignore_errors=True)
         self.imgdir = self.fake / "images"
         self.imgdir.mkdir(parents=True)
-        layers = OVL + [BASE] if stack is None else stack
+        layers = OVL + [base] if stack is None else stack
         self.boot_stack = list(layers)
+        self.base, self.boot_logo = base, logo
         overlays = overlays or {}
         for name in dict.fromkeys([*images, *layers]):
             if name.startswith("/"):
@@ -405,6 +424,9 @@ class Rig:
             else:
                 files = overlays.get(name, {f"other/{name}.txt": "another overlay\n"})
                 (self.imgdir / name).write_bytes(overlay_tar(files))
+        if logo:
+            (self.imgdir / "station_logos.img").write_bytes(b"STATION-LOGOS")
+            (self.fake / "logo").write_text("")
         self.initial = {p.name: p.read_bytes() for p in self.imgdir.iterdir()}
         (self.fake / "stack").write_bytes(("\n".join(layers) + "\n").encode())
         (self.fake / "busy").write_bytes(("\n".join(busy) + "\n").encode())
@@ -418,7 +440,7 @@ class Rig:
                         ("chkqnx6fs", FAKE_CHK), ("cp", FAKE_CP), ("mv", FAKE_MV), ("rm", FAKE_RM),
                         ("utserviceutility", FAKE_POPUP), ("cksum", FAKE_CKSUM)):
             p = self.fake / n
-            p.write_bytes(body.encode())
+            p.write_bytes(body.replace(BASE, base).encode())
             p.chmod(p.stat().st_mode | stat.S_IEXEC)
         (self.fake / "dev-yafchmi-0").unlink(missing_ok=True)
         if owned:
@@ -446,6 +468,8 @@ class Rig:
         for name in ("image-mode", "image-src", "dev-yafchmi-0", "rw", "killed", "formatted", "replays"):
             (self.fake / name).unlink(missing_ok=True)
         (self.fake / "stack").write_bytes(("\n".join(self.boot_stack) + "\n").encode())
+        if self.boot_logo:
+            (self.fake / "logo").write_text("")
 
     def arm(self, name, in_syncmymod=False):
         d = self.usb / "SyncMyMod" if in_syncmymod else self.usb
@@ -478,6 +502,9 @@ class Rig:
 
     def stack(self):
         return (self.fake / "stack").read_text().split()
+
+    def logo(self):
+        return (self.fake / "logo").exists()
 
     def log(self):
         p = self.usb / "yafc-install/install.log"
@@ -1253,6 +1280,87 @@ def main() -> int:
               r.returncode == 0 and g.done() and g.live() == yafc_sha
               and (g.lib / ".yafc-slot.20250101T000000-7.new").read_bytes() == b"partial"
               and (g.imgdir / ".yafc-build.20250101T000000-7.img").read_bytes() == b"partial", g)
+
+        # 46. a unit that mounts the station logo image below the layers, and units
+        #     whose base partition is not hd0t178
+        g.reset(logo=True)
+        logo_dir = f"{g.mp}/resources/station_logo/Logo"
+        logo_mount = ("mount -b -r -t qnx6 -o snapshot=0,noatime "
+                      f"{g.imgdir}/station_logos.img {logo_dir}")
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch()
+        ops = g.ops()
+        pops = [i for i, o in enumerate(ops) if o == f"umount {g.mp}"]
+        replays = [i for i, o in enumerate(ops) if o.startswith("mount -b -r -t qnx6 -o before")]
+        check("46 logo unit install: logo unmounted before the layers pop, mounted back last with stock options",
+              r.returncode == 0 and g.done() and g.live() == yafc_sha and g.image() is not None
+              and ops.count(f"umount {logo_dir}") == 1 and pops and replays
+              and ops.index(f"umount {logo_dir}") < pops[0]
+              and ops.count(logo_mount) == 1 and ops.index(logo_mount) > max(replays)
+              and g.logo() and g.stack() == OVL + [BASE], g)
+
+        g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True, logo=True)
+        g.arm("RUN-YAFC-REMOVE")
+        r = g.dispatch()
+        check("46 logo unit remove: stock library back, stack and logo restored",
+              r.returncode == 0 and g.done() and g.live() == vendor_sha
+              and g.stack() == OVL + [BASE] and g.logo(), g)
+
+        old_text = OLD_IMAGE.decode()
+        g.reset(live=PREVIOUS, preserved=VENDOR, stack=mounted, owned=True, logo=True)
+        before = g.state()
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(FAKE_REPLACE_OLD=old_text, FAKE_PUBLISH_FAIL="1")
+        check("46 logo unit failed publish: rolled back, stack and logo restored",
+              r.returncode == 12 and g.failed() and not g.done() and g.state() == before
+              and g.stack() == mounted and g.logo() and not g.journal(), g)
+
+        # A crash leaves only the base mounted and the logo unmounted; the journal knows better.
+        g.reset(logo=True)
+        g.arm("RUN-YAFC-INSTALL")
+        g.dispatch(FAKE_KILL="publish @KILL")
+        g.reboot()
+        (g.fake / "logo").unlink()
+        (g.fake / "stack").write_text(BASE + "\n")
+        (g.usb / "RUN-YAFC-INSTALL.running").unlink()
+        g.arm("RUN-YAFC-RECOVER")
+        r = g.dispatch()
+        check("46 logo unit recover after a crash: the journal restores the layers and the logo",
+              r.returncode == 0 and g.done() and g.state() == fresh and not g.journal()
+              and g.stack() == OVL + [BASE] and g.logo(), g)
+
+        for label, line in (
+                ("another nested mount", f"/fs/images/other.img on {g.mp}/resources/other type qnx6 (ro)"),
+                ("a different image on the logo mountpoint", f"/fs/images/other.img on {logo_dir} type qnx6 (ro)"),
+                ("a writable logo mount", f"{g.imgdir}/station_logos.img on {logo_dir} type qnx6 (rw)")):
+            g.reset()
+            (g.fake / "extra").write_text(line + "\n")
+            g.arm("RUN-YAFC-INSTALL")
+            r = g.dispatch()
+            check(f"46 {label}: refused, nothing touched, the mount table is in the log",
+                  r.returncode == 3 and g.failed() and not g.done() and not g.ops() and g.state() == fresh
+                  and "mount table at refusal" in g.log() and line in g.log()
+                  and "unexpected mount stack" in g.failed_text(), g)
+
+        for other in ("/dev/hd0t177", "/dev/hd1t12"):
+            g.reset(base=other)
+            g.arm("RUN-YAFC-INSTALL")
+            r = g.dispatch()
+            check(f"46 base {other}: detected, install succeeds, stack restored",
+                  r.returncode == 0 and g.done() and g.live() == yafc_sha and g.stack() == OVL + [other]
+                  and g.image() is not None, g)
+            g.reset(live=YAFC, preserved=VENDOR, stack=[OVL[0], IMG, OVL[1], other], owned=True, base=other)
+            g.arm("RUN-YAFC-REMOVE")
+            r = g.dispatch()
+            check(f"46 base {other}: remove restores the stack",
+                  r.returncode == 0 and g.done() and g.live() == vendor_sha and g.stack() == OVL + [other], g)
+
+        g.reset(stack=OVL + ["/dev/hd0t177", BASE])
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch()
+        check("46 two hd partitions at the mountpoint: no base guessed, refused with the table logged",
+              r.returncode == 3 and g.failed() and not g.ops() and "base device: not found" in g.log()
+              and "/dev/hd0t177 on" in g.log(), g)
 
         project = g.root / "package-source"
         for dst in ("tools", "installer", "payload"):

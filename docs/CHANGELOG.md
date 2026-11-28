@@ -7,6 +7,15 @@ mods; anything before the split is not part of this repository.
 
 - Log the observed SHA-256 when refusing an unknown unowned stock library.
   The accepted stock fingerprint and preflight checks are unchanged.
+- The installer detects the base partition (`/dev/hdNtM`, the one at `/fs/mp`) instead of
+  assuming `hd0t178`, and accepts the unit's own read-only `station_logos.img` mounted below
+  `/fs/mp`. The worker unmounts it before popping the layers and mounts it back last with the
+  stock options (`-b -r -t qnx6 -o snapshot=0,noatime`), also on rollback and recovery. The
+  journal records whether the logo was mounted. Any other nested mount, a writable logo mount,
+  or zero or several hd partitions is still refused.
+- A refusal for `unexpected mount stack` now writes the full `mount` table to `install.log`.
+  Several units stopped with `preflight FAIL: unexpected mount stack` on beta.4. The mount tables
+  were not seen, so the base number and the logo mount are the suspected cause, not a confirmed one.
 
 ## 2026-11-27 (radio run, layout hold, on-screen notices, beta.3)
 
