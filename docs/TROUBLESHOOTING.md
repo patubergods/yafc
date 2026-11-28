@@ -42,6 +42,16 @@ To read a run, find the request ID in `DONE` or `FAILED`, then open the matching
 The `can't open config file: /etc/openssl/openssl.cnf` warnings in the log are harmless noise from
 the radio's hashing tool.
 
+## "unexpected mount stack"
+
+The installer refuses, and changes nothing, unless `/fs/mp` is exactly one `/dev/hdNtM` partition
+(any partition number) with only read-only `/fs/images/overlay*.img` layers on it, plus at most
+the unit's own `station_logos.img` mounted read-only below it. Anything else is refused on
+purpose. The refusal writes the whole `mount` table to `yafc-install/install.log` after the line
+`mount table at refusal`, so attach `install.log` to your issue. Beta.4 and earlier assumed
+partition 178 and no logo mount; units that differ are the suspected cause of reported refusals,
+not a confirmed one. The new rules are **host-verified** only (**UNPROVEN** on a radio).
+
 ## What to try, and what not to
 
 - **Do not plug the stick in again and again.** A failed request keeps its `.running` marker, so
