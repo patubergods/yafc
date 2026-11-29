@@ -52,10 +52,9 @@ The popup uses `file:///fs/rwdata/yafc/camera.conf`, `file:///fs/rwdata/yafc/DIS
 
 ## Hero view icon
 
-The Hero selector artwork is YAFC's own, not a Ford file and not a derivative of
-one: a camera body inside a 360 orbit, 50x50 RGBA, day and night, five states
-each. The files live under `icons/<theme>/50x50/parkingfeatures/` in this
-directory.
+The Hero selector uses original artwork: a top-down vehicle with surround arcs and sensor marks.
+The PNGs are 50×50 RGBA, with five states each for the day and night themes. They live under
+`icons/<theme>/50x50/parkingfeatures/` in this directory.
 
 | iconId | Files |
 |---|---|
@@ -67,9 +66,8 @@ all ten files, verifies each against `yafc-payload/SHA256SUMS`, stages them into
 the HMI image and reads them back. Another overlay that provides or obscures one
 of these paths is refused.
 
-The selector fragments now name `parkingfeatures/icon_hero_view` for Hero, so the
-artwork is in use. On the one 2020 Explorer ST the owner saw the Hero icon after the
-2026-11-27 install; other firmware is UNPROVEN.
+Both front and rear Hero selectors use `parkingfeatures/icon_hero_view`. The prior artwork was
+seen on a 2020 Explorer ST after the 2026-11-27 install. The replacement is **UNPROVEN** on a radio.
 
 ## Rules for new fragments
 

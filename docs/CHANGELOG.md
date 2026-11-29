@@ -5,6 +5,12 @@ mods; anything before the split is not part of this repository.
 
 ## Unreleased
 
+- Expand per-request installer logs on success and failure. Record the packaged release label,
+  installer and payload-manifest hashes, available SYNC build, mount state, ownership, preflight,
+  transaction stages and rollback evidence. Keep the short receipts and safety checks unchanged.
+- Replace the day and night Hero artwork with a top-down vehicle and surround/sensor marks.
+  Both selectors still use the same icon key and five states per theme.
+
 - Log the observed SHA-256 when refusing an unknown unowned stock library.
   The accepted stock fingerprint and preflight checks are unchanged.
 - The installer detects the base partition (`/dev/hdNtM`, the one at `/fs/mp`) instead of

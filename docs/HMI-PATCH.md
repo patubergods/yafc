@@ -55,16 +55,11 @@ resolves the id under `themes/ford-10P-MY20/icons/<theme>/50x50/`. The payload
 ships all ten 50x50 RGBA files under `payload/hmi/icons/`: day and night, five
 states each.
 
-The artwork is original to YAFC: a camera body inside a 360 orbit with two
-rotation arrowheads. It is not traced, sampled or assembled from Ford's icons;
-`tools/make-hero-icon.js` draws it deterministically. Install and rehearsal
+The replacement artwork shows a top-down vehicle with surround arcs and sensor marks.
+Install and rehearsal
 require every file, verify its digest against `yafc-payload/SHA256SUMS`, stage
 it, read it back from the built image, and refuse a boot overlay that provides or
 obscures any icon path.
-
-The current fragments still name stock `parkingfeatures/icon_360_view` for Hero.
-Switching the selector to `parkingfeatures/icon_hero_view` is one fragment edit,
-not part of this payload change.
 
 ## Behaviour
 

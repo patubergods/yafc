@@ -135,6 +135,7 @@ for variant in install uninstall; do
   esac
   dest=$WORK/stick-$variant
   sh "$WORK/repo/tools/make-usb.sh" "$dest" >/dev/null
+  printf '%s\n' "$VERSION" > "$dest/YAFC-VERSION"
   start_here "$variant" > "$dest/START-HERE.txt"
   # The full disclaimer lives in the repository; the stick gets a copy when there is one.
   if [ -f "$REPO/docs/DISCLAIMER.md" ]; then
