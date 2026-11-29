@@ -83,9 +83,12 @@ The receipts are in `yafc-install/` at the stick root: `DONE`, `FAILED`, `instal
 ### The unowned-stock digest limit
 
 Only the one recorded stock build of `libRCN_DiagnosticsLib.so` is accepted as an unowned slot
-(digest `af2278a253732f8f641c06c5279c3bbff48e0acdf439a11c36ddf6e440e62481`). An existing
-preserved copy is never adopted. Other firmware or units are refused until their stock digest is
-independently verified and added here. This is one radio's build.
+preserved copy is never adopted. A regular, non-symlink preserved copy with that same recorded
+stock digest is renamed to `libRCN_DiagnosticsOld2.so` when that name is absent, and a fresh
+byte-verified stock backup replaces it before the transaction. The renamed file stays on the unit
+and is restored if the replacement cannot be completed. An unknown preserved file or an existing
+`Old2` is refused. Other firmware or units are refused until their stock digest is independently
+verified and added here. This is one radio's build.
 
 ### Shadowing-overlay refusal
 
