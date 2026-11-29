@@ -5,6 +5,11 @@ mods; anything before the split is not part of this repository.
 
 ## Unreleased
 
+- The dispatcher now recognises a stick whose only leftover is `RUN-YAFC-*.running`, from a run
+  that stopped after the marker was consumed. It says the earlier request did not finish and
+  names its request ID, instead of reporting "no marker, nothing done", which looked like an
+  unused stick.
+
 - Expand per-request installer logs on success and failure. Record the packaged release label,
   installer and payload-manifest hashes, available SYNC build, mount state, ownership, preflight,
   transaction stages and rollback evidence. Keep the short receipts and safety checks unchanged.

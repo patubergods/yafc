@@ -632,6 +632,19 @@ def main() -> int:
               and (g.usb / "RUN-YAFC-INSTALL.running").read_text() == "20260101T000000-1\n"
               and "earlier request" in g.seen() and "did not finish" in g.popups(), g)
 
+        # 2d. An interrupted request leaves only RUN-YAFC-*.running: the next plug
+        # must say so instead of "no marker, nothing done".
+        g.reset()
+        rid = "20261129T093414-22921254"
+        (g.usb / "RUN-YAFC-INSTALL.running").write_text(rid + "\n")
+        (g.usb / "yafc-install" / ("request-" + rid)).mkdir(parents=True)
+        r = g.dispatch()
+        check("2d interrupted request, no marker: reported as unfinished, nothing run",
+              r.returncode == 1 and not g.ops() and g.live() == vendor_sha
+              and rid in g.seen() and "did not finish" in g.seen()
+              and "did not finish" in g.popups()
+              and len(list((g.usb / "yafc-install").glob("request-*"))) == 1, g)
+
         # 2c. a missing popup tool changes nothing; a missing worker is refused with a notice
         g.reset()
         (g.fake / "utserviceutility").unlink()
