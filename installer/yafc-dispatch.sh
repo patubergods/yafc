@@ -98,6 +98,30 @@ if [ "$found" -gt 1 ]; then
 fi
 
 if [ "$found" = 0 ]; then
+  # An interrupted request leaves only RUN-YAFC-*.running behind: the marker was
+  # renamed before the worker started. Say that, instead of the misleading
+  # "no marker" line, because the receipts and any journal still matter.
+  orphans=
+  for dir in "$USB" "$USB/SyncMyMod"; do
+    for f in "$dir"/RUN-YAFC-*.running; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      orphans="$orphans $f"
+    done
+  done
+  if [ -n "$orphans" ]; then
+    orphan_rid=
+    for f in $orphans; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      candidate=$(head -n 1 "$f" | tr -d '[:space:]')
+      case "$candidate" in ''|*[!0-9T-]*) candidate=unknown ;; esac
+      [ "$candidate" = unknown ] || { orphan_rid=$candidate; break; }
+    done
+    [ -n "$orphan_rid" ] || orphan_rid=unknown
+    echo "refused: an earlier request did not finish; RUN-YAFC-*.running is preserved" >&2
+    seen "stick seen; an earlier request ($orphan_rid) did not finish; no marker armed"
+    popup "YAFC: an earlier request on this stick did not finish. Nothing was changed. Use a fresh copy of the ZIP on a clean drive. Details: yafc-install/seen.log on the USB stick."
+    exit 1
+  fi
   seen "stick seen; no marker, nothing done"
   popup "YAFC: no install or uninstall marker is armed on this USB stick, so nothing was changed. Details: yafc-install/seen.log on the USB stick."
   exit 0
