@@ -12,8 +12,8 @@ is ever committed: `dist/` is ignored, and the zips are attached to a GitHub rel
 | `SHA256SUMS` | - | the two hashes |
 
 The zip root **is** the stick root: `SyncMyMod/`, `yafc-install.sh`, `yafc-payload/`, `tools/`,
-`START-HERE.txt`, one marker, and `DISCLAIMER.txt` when `docs/DISCLAIMER.md` exists. Unzipping
-onto the USB drive root is the whole job, so there is no wrapper directory to remove.
+`START-HERE.txt`, `YAFC-VERSION` (the release label recorded in the request log), one marker,
+and `DISCLAIMER.txt` when `docs/DISCLAIMER.md` exists. Unzip directly onto the USB drive root.
 
 ## Build
 

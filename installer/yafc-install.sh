@@ -110,6 +110,80 @@ say() {
   printf '%s\n' "$line" >> "$LOG" || return 1
   printf '%s\n' "$line" >> "$REPORT/install.log"
 }
+diagnostics() ( # Isolate best-effort observations from transaction variables.
+  set +e
+  when=$1
+  say "diagnostics $when begin" || :
+  if [ "$when" = before ]; then
+    id=$(sha "$0") || id=unavailable
+    say "installer_sha256=$id" || :
+    id=$(sha "$M/SHA256SUMS") || id=unavailable
+    say "payload_manifest_sha256=$id" || :
+    version=unknown
+    if plain "$USB/YAFC-VERSION"; then
+      version=$(awk 'NR == 1 && length($0) <= 80 && $0 ~ /^[A-Za-z0-9][A-Za-z0-9._+-]*$/ { value=$0 }
+        END { if (NR == 1 && value != "") print value; else print "unknown" }' "$USB/YAFC-VERSION") || version=unknown
+    fi
+    say "release_version=$version" || :
+    version=unknown
+    if plain "$MP/Version.inf"; then
+      version=$(awk '
+        /^[[:space:]]*Version Number[[:space:]]*=/ {
+          n++; sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*$/, "")
+          if ($0 ~ /^SYNCGen[0-9]+\.[0-9]+_[0-9]+\.[0-9]+\.[0-9]+_PRODUCT$/) value=$0
+        }
+        END { if (n == 1 && value != "") print value; else print "unknown" }
+      ' "$MP/Version.inf") || version=unknown
+    fi
+    say "sync_version=$version" || :
+  fi
+  table=$(mount 2>/dev/null)
+  rc=$?
+  say "mount_snapshot=$when status=$rc base=${BASEDEV:-undetected}" || :
+  if [ "$rc" = 0 ]; then
+    printf '%s\n' "$table" | awk -v root="$MP" '
+      $2 == "on" && ($3 == root || index($3, root "/") == 1) &&
+        $0 ~ /^[A-Za-z0-9_./()=, +:-]+$/ { print }
+    ' | while IFS= read -r row; do say "mount $when: $row" || :; done
+  fi
+  for path in "$SLOT" "$PRESERVED" "$IMG" "$OWNER" "$JOURNAL"; do
+    diag_artifact "$when" "$path"
+  done
+  if directory "$JOURNAL"; then
+    for part in before owner.before mounts logo layers scripts seal slot old image after after.new; do
+      diag_artifact "$when" "$JOURNAL/$part"
+    done
+  fi
+  for path in "$IMGDIR"/overlay*.img; do
+    exists "$path" || continue
+    case "${path##*/}" in *[!a-zA-Z0-9_.-]*) say "overlay $when: unsafe filename omitted" || : ;;
+      *) diag_artifact "$when overlay" "$path" metadata ;; esac
+  done
+  say "diagnostics $when end" || :
+)
+diag_artifact() {
+  kind=absent size=- hash=-
+  if [ -L "$2" ]; then kind=symlink
+  elif [ -f "$2" ]; then
+    kind=file
+    [ "${3-}" = metadata ] || hash=$(sha "$2") || hash=unavailable
+  elif [ -d "$2" ]; then kind=directory
+  elif exists "$2"; then kind=other
+  fi
+  if [ "$kind" != absent ]; then
+    size=$(ls -ldn "$2" 2>/dev/null | awk 'NR == 1 && $5 ~ /^[0-9]+$/ {print $5}') || size=
+    [ -n "$size" ] || size=unavailable
+  fi
+  say "artifact $1 path=$2 type=$kind size=$size sha256=$hash" || :
+}
+run_logged() {
+  command_name=$1
+  shift
+  command_status=0
+  "$@" || command_status=$?
+  say "command=$command_name exit=$command_status" || :
+  return "$command_status"
+}
 receipt() {
   ( umask 077; set -C; printf '%s\n' "request=$REQUEST mode=$MODE stage=$PHASE $2" > "$OUT/$1" ) &&
     sync && cat "$OUT/$1" >> "$REPORT/$1" && sync
@@ -143,6 +217,7 @@ popup_done() {
   esac
 }
 die() {
+  diagnostics after || true
   say "FAIL: $1" || true
   receipt FAILED "$1" || true
   popup "YAFC ${MODE:-install} failed. See yafc-install/install.log on the USB stick." || true
@@ -150,6 +225,7 @@ die() {
 }
 ok() {
   PHASE=receipt
+  diagnostics after || true
   # Consume the request before DONE: DONE never coexists with this .running marker.
   [ "$(cat "$MARKER")" = "$REQUEST" ] && rm "$MARKER" && sync ||
     die "operation verified; cannot consume this request durably"
@@ -160,6 +236,7 @@ ok() {
 }
 case "$MODE" in install|rehearse|remove|remove-hmi|recover|disable) ;; *) die "unknown mode" 3 ;; esac
 say "yafc $MODE started"
+diagnostics before || true
 
 check_scripts() {  # check_scripts BASELINE, taken on the same layer list
   if ! current_sums=$(sums); then
@@ -227,14 +304,14 @@ logo_line() {
 logo_unmount() {
   logo_now=$(logo_line) || return 1
   if [ -n "$logo_now" ]; then
-    umount "$LOGO_DIR" 2>> "$LOG" && say "unmounted $LOGO_IMG" || return 1
+    run_logged logo-unmount umount "$LOGO_DIR" 2>> "$LOG" && say "unmounted $LOGO_IMG" || return 1
   fi
 }
 logo_restore() {
   [ "$LOGO0" = 1 ] || return 0
   logo_now=$(logo_line) || return 1
   if [ -z "$logo_now" ]; then
-    mount -b -r -t qnx6 -o snapshot=0,noatime "$LOGO_IMG" "$LOGO_DIR" 2>> "$LOG" || return 1
+    run_logged logo-restore mount -b -r -t qnx6 -o snapshot=0,noatime "$LOGO_IMG" "$LOGO_DIR" 2>> "$LOG" || return 1
     say "remounted $LOGO_IMG" || return 1
   fi
   logo_now=$(logo_line) && [ -n "$logo_now" ] && mp_lines >/dev/null
@@ -274,7 +351,7 @@ reduce_mounts() {  # reduce_mounts EXPECTED: pop layers until only the base rema
       { MOUNT_ERROR="mount stack changed during reduction"; return 1; }
     top=${actual%% on *}
     [ "$top" != "$BASEDEV" ] || return 0
-    umount "$MP" 2>> "$LOG" ||
+    run_logged layer-unmount umount "$MP" 2>> "$LOG" ||
       { MOUNT_ERROR="cannot unmount busy or inaccessible layer $top"; return 1; }
     expected=$(printf '%s\n' "$expected" | sed '1d')
     say "unmounted $top" || return 1
@@ -297,7 +374,7 @@ replay_mounts() {
   while [ "$(names "$actual")" != "$(names "$wanted")" ]; do
     next_layer=$(printf '%s\n' "$wanted" | awk -v n="$count" 'NR==n+1 {print $1}')
     [ -n "$next_layer" ] && [ "$next_layer" != "$BASEDEV" ] &&
-      mount -b -r -t qnx6 -o before "$next_layer" "$MP" 2>> "$LOG" || return 1
+      run_logged layer-replay mount -b -r -t qnx6 -o before "$next_layer" "$MP" 2>> "$LOG" || return 1
     count=$((count + 1))
     actual=$(mp_lines) && validate_stack "$actual" &&
       [ "$(names "$actual")" = "$(prefix_names "$wanted" "$count")" ] || return 1
@@ -318,13 +395,13 @@ base_write() {
   case "$actual" in *"(rw)") return 0 ;; esac
   # The known radio omits mode flags. Only enable writes on an isolated base.
   base_dirty=1
-  mount -uw "$MP" 2>> "$LOG"
+  run_logged base-write mount -uw "$MP" 2>> "$LOG"
 }
 restore_base() {
   base_only || return 1
   case "$(base_line "$MOUNTS0")" in
-    *"(rw)") [ "$actual" = "$(base_line "$MOUNTS0")" ] || mount -uw "$MP" 2>> "$LOG" || return 1 ;;
-    *) mount -ur "$MP" 2>> "$LOG" || return 1 ;;
+    *"(rw)") [ "$actual" = "$(base_line "$MOUNTS0")" ] || run_logged base-write mount -uw "$MP" 2>> "$LOG" || return 1 ;;
+    *) run_logged base-readonly mount -ur "$MP" 2>> "$LOG" || return 1 ;;
   esac
   base_only && [ "$actual" = "$(base_line "$MOUNTS0")" ] || return 1
   base_dirty=0
@@ -376,6 +453,7 @@ probe_installed() {
   timer=$!
   result=0
   wait "$pid" || result=$?
+  say "command=loader-probe exit=$result stderr=probe.err stdout=probe.out" || true
   kill "$timer" 2>/dev/null || true
   [ "$result" = 0 ] || return 1
   PROBE_ERROR="the loader trace does not show the slot loaded from $SLOT"
@@ -560,7 +638,7 @@ hmi_build() {
   ! exists "$DEV" || { say "HMI: loopback device already exists"; return 1; }
   ( umask 022; set -C; : > "$out" ) 2>> "$LOG" || { say "HMI: cannot create $out"; return 1; }
   build_owned=1
-  dinit -hq -S4m "$out" >> "$LOG" 2>&1 || { say "HMI: dinit failed"; return 1; }
+  run_logged dinit dinit -hq -S4m "$out" >> "$LOG" 2>&1 || { say "HMI: dinit failed"; return 1; }
   say "HMI: dinit ok"
   [ -s "$out" ] || { say "HMI: the backing file is empty"; return 1; }
   loop_starting=1
@@ -571,7 +649,7 @@ hmi_build() {
   while [ ! -e "$DEV" ] && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
   [ -e "$DEV" ] || { say "HMI: the loopback device never appeared"; return 1; }
   say "HMI: loopback device ready"
-  mkqnx6fs -q -b 4096 "$DEV" >> "$LOG" 2>&1 || { say "HMI: mkqnx6fs failed"; return 1; }
+  run_logged mkqnx6fs mkqnx6fs -q -b 4096 "$DEV" >> "$LOG" 2>&1 || { say "HMI: mkqnx6fs failed"; return 1; }
   say "HMI: mkqnx6fs ok"
   mount_image "$DEV" -t qnx6 "$DEV" "$SCRATCH/mnt" ||
     { say "HMI: mount rw failed"; return 1; }
@@ -581,7 +659,7 @@ hmi_build() {
   done
   unmount_image || { say "HMI: umount after the copy failed"; return 1; }
   stop_loopback || { say "HMI: the loopback still holds $DEV"; return 1; }
-  chkqnx6fs "$out" >> "$LOG" 2>&1 || { say "HMI: chkqnx6fs failed - image not published"; return 1; }
+  run_logged chkqnx6fs chkqnx6fs "$out" >> "$LOG" 2>&1 || { say "HMI: chkqnx6fs failed - image not published"; return 1; }
   say "HMI: chkqnx6fs ok"
   build_sha=$(sha "$out") || { say "HMI: cannot hash the built image"; return 1; }
   mount_image "$out" -b -r -t qnx6 "$out" "$SCRATCH/mnt" ||
@@ -818,14 +896,17 @@ finish() {
   [ "$status" -eq 0 ] || [ -n "$FAILMSG" ] || cleanup_failed "installer stopped unexpectedly (exit $status)" 4
   failed_phase=$PHASE
   PHASE=cleanup
+  say "cleanup: entered after stage=$failed_phase exit=$status journal_owned=$journal_owned" || true
   if [ "$journal_owned" = 1 ]; then
     if [ "$MODE" != recover ] && rollback; then
+      say "rollback: previous state and mount order verified" || true
       if settle_journal; then
         cleanup_failed "rolled back after stage $failed_phase: the previous library bytes are back in the slot; previous backup, image, ownership and mount order verified" 4
       else
         cleanup_failed "previous state verified but the journal could not be finalized; do not retry" 4
       fi
     else
+      say "rollback: not verified; journal retained" || true
       # Put the recorded layer order back if that is exact; never force it.
       [ -z "$MOUNTS0" ] || restore_stack "$MOUNTS0" || true
       observed=$(mp_lines) || observed=unreadable
@@ -861,10 +942,12 @@ finish() {
 
 # --- preflight ---------------------------------------------------------------------
 PHASE=preflight
+say "preflight: started" || true
 if [ "$MODE" = install ]; then
   new_sha=$(payload_digest "$NEW") && [ "$new_sha" != "$FACTORY" ] ||
     die "missing or invalid slot payload" 3
   probe_sha=$(payload_digest "$PROBE") || die "missing or invalid loader probe" 3
+  say "preflight: payload and probe digests verified" || true
 fi
 mkdir -p "$DATA" && directory "$DATA" && directory "$IMGDIR" || die "invalid storage directory" 3
 ( umask 077; mkdir "$LOCK" ) 2>> "$LOG" ||
@@ -872,10 +955,12 @@ mkdir -p "$DATA" && directory "$DATA" && directory "$IMGDIR" || die "invalid sto
 trap finish EXIT
 trap 'abort "installer interrupted at $PHASE" 5' HUP INT TERM
 detect_base
+say "preflight: storage and lock verified; base=${BASEDEV:-not found}" || true
 
 # --- recover: journaled previous state, authenticated, or nothing -----------------
 if [ "$MODE" = recover ]; then
   PHASE=recovery
+  say "recovery: authenticating journal and restoring previous state" || true
   exists "$JOURNAL" || abort "no pending installer transaction to recover" 3
   journal_owned=1
   rollback || abort "recovery refused: unauthenticated journal, unknown file state, busy layer or write/read-back failure" 5
@@ -888,14 +973,18 @@ fi
   abort "pending transaction from an interrupted request; preserve the logs and use RUN-YAFC-RECOVER" 3
 stack0=$(mp_lines) && validate_stack "$stack0" || {
   say "mount table at refusal (base device: ${BASEDEV:-not found}):"
-  mount 2>&1 | while IFS= read -r row; do say "mount: $row"; done
-  abort "unexpected mount stack: expected one hd partition and read-only boot images at $MP, with only the station logo image allowed below it; the full mount table is in install.log" 3
+  mount 2>/dev/null | awk -v root="$MP" '$2 == "on" && ($3 == root || index($3, root "/") == 1) &&
+    $0 ~ /^[A-Za-z0-9_./()=, +:-]+$/ { print }' |
+    while IFS= read -r row; do say "mount: $row" || true; done
+  abort "unexpected mount stack: expected one hd partition and read-only boot images at $MP, with only the station logo image allowed below it; the /fs/mp mount table is in install.log" 3
 }
 MOUNTS0=$stack0
+say "preflight: mount stack verified" || true
 logo_now=$(logo_line) || abort "unexpected mount stack: cannot read the mount table" 3
 [ -z "$logo_now" ] || LOGO0=1
 read_pair || abort "active slot, stock backup, image or ownership record is not a plain readable file" 3
 before_slot=$have_slot before_old=$have_old before_image=$have_image before_owner=$have_owner
+say "preflight: slot=$before_slot preserved=$before_old image=$before_image owner=$before_owner" || true
 before_record="YAFC1 $FACTORY $before_slot $before_old $before_image"
 if [ "$before_owner" = - ]; then
   [ "$before_slot" = "$FACTORY" ] ||
@@ -906,6 +995,7 @@ else
   owner_record=$(state_record "$OWNER") && [ "$owner_record" = "$before_record" ] ||
     abort "ownership record does not match the active slot, stock backup and HMI image; nothing changed" 3
 fi
+say "preflight: ownership verified" || true
 if { [ "$MODE" = remove ] && [ "$before_old" = - ]; } ||
    { [ "$MODE" = remove-hmi ] && [ "$before_image" = - ]; }; then
   say "nothing owned to remove; verified current state"
@@ -919,6 +1009,9 @@ mkdir "$SCRATCH/mnt" || abort "cannot create image inspection mountpoint" 10
 PHASE=overlay-check
 layer_inventory hashes || abort "cannot inventory boot overlays; nothing changed" 3
 LAYERS=$inventory
+printf '%s\n' "$LAYERS" | while IFS= read -r row; do
+  [ -z "$row" ] || say "overlay inventory verified: $row" || true
+done
 for mounted in $(names "$MOUNTS0"); do
   [ "$mounted" != "$BASEDEV" ] || continue
   if [ "$mounted" = "$IMG" ]; then
@@ -970,8 +1063,10 @@ fi
 
 # --- transaction ---------------------------------------------------------------------
 PHASE=journal
+say "journal: saving previous state" || true
 snapshot || abort "cannot persist exact previous files and mount order; no slot or image writes"
 load_journal || abort "cannot verify the saved previous files"
+say "journal: previous state authenticated" || true
 case "$MODE" in
   install)
     prepare_change "$new_sha" "$FACTORY" "$build_sha" ||
@@ -983,6 +1078,7 @@ case "$MODE" in
     change_file "$PRESERVED" "$before_old" "$next_old" "$next_old" "$old_source" "$TMP" 755 &&
       change_file "$SLOT" "$before_slot" "$next_slot" "$next_slot" "$NEW" "$TMP" 755 ||
       abort "cannot write or verify the new slot and preserved stock library"
+    say "slot and preserved library: write and SHA-256 read-back verified" || true
     PHASE=loader-probe
     probe_installed || abort "the installed pair failed the loader probe: $PROBE_ERROR"
     say "the installed pair passed the loader probe"
@@ -1038,6 +1134,7 @@ if [ "$MODE" != rehearse ]; then
 fi
 read_pair && [ "$have_slot $have_old $have_image $have_owner" = "$next_slot $next_old $next_image $next_owner" ] ||
   abort "commit read-back does not match the planned state"
+say "commit: slot, preserved library, image and owner read-back verified" || true
 settle_journal || abort "${FAILMSG:-cannot finalize installer transaction}"
 say "committed and verified"
 # The finish checks now compare against the committed layering.

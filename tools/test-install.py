@@ -631,6 +631,9 @@ def main() -> int:
 
         # 3. install happy path
         g.reset()
+        (g.mp / "Version.inf").write_text(
+            "Version Number = SYNCGen3.0_3.4.23188_PRODUCT\nVIN = PRIVATE-VALUE\n")
+        (g.usb / "YAFC-VERSION").write_text("v0.1.0-beta.7\n")
         g.arm("RUN-YAFC-INSTALL")
         r = g.dispatch()
         ops = g.ops()
@@ -665,6 +668,19 @@ def main() -> int:
         check("3 install: DONE receipt names this request, mode and stage",
               f"request={rid} mode=install stage=receipt operation verified" in g.request_receipt("DONE")
               and not g.request_receipt("FAILED"), g)
+        success_log = g.last_request().joinpath("install.log").read_text()
+        check("3 diagnostics: identity, safe version, scoped mounts and before/after artifacts",
+              f"installer_sha256={sha(g.usb / 'yafc-install.sh')}" in success_log
+              and f"payload_manifest_sha256={sha(g.usb / 'yafc-payload/SHA256SUMS')}" in success_log
+              and "release_version=v0.1.0-beta.7" in success_log
+              and "sync_version=SYNCGen3.0_3.4.23188_PRODUCT" in success_log
+              and "PRIVATE-VALUE" not in success_log
+              and "mount before:" in success_log and "mount after:" in success_log
+              and f"artifact before path={g.lib / 'libRCN_DiagnosticsLib.so'} type=file" in success_log
+              and f"artifact after path={g.imgdir / IMG} type=file" in success_log
+              and "overlay inventory verified:" in success_log
+              and "commit: slot, preserved library, image and owner read-back verified" in success_log
+              and "diagnostics after end" in g.log(), g)
 
         # 4. probe failure: the exact previous state comes back
         for kind, reason in (("fail", "did not exit cleanly"), ("notrace", "loader trace"),
@@ -682,6 +698,10 @@ def main() -> int:
               f"request={rid} mode=install stage=loader-probe" in g.request_receipt("FAILED")
               and not g.request_receipt("DONE")
               and (g.usb / "RUN-YAFC-INSTALL.running").read_text().strip() == rid, g)
+        check("4 diagnostics: probe result and verified rollback persisted",
+              "command=loader-probe exit=" in g.last_request().joinpath("install.log").read_text()
+              and "rollback: previous state and mount order verified" in g.log()
+              and "diagnostics after end" in g.log(), g)
 
         # 5. upgrade: an owned earlier release is replaced, the stock copy kept
         g.reset(live=PREVIOUS, preserved=VENDOR, owned=True)
@@ -1084,6 +1104,10 @@ def main() -> int:
         check("35 recover after restart: previous state verified, journal settled",
               r.returncode == 0 and g.done() and not g.journal() and g.state() == before
               and g.stack() == mounted, g)
+        check("35 recover diagnostics: journal metadata and prior request retained",
+              "artifact before path=" + str(g.ydata / "installer-pending") + " type=directory" in g.log()
+              and "previous slot, backup, image, ownership and mount order verified" in g.log()
+              and len(list((g.usb / "yafc-install").glob("request-*/install.log"))) == 2, g)
 
         g.reset()
         (g.fake / "rw").touch()
@@ -1141,10 +1165,31 @@ def main() -> int:
                   and {p.name: (p.read_bytes() if p.is_file() else None) for p in g.lib.iterdir()} == lib_before
                   and {p.name: p.read_bytes() for p in g.imgdir.iterdir()} == img_before
                   and not g.journal(), g)
+            if label in ("unowned preserved copy", "unowned HMI image"):
+                log = g.last_request().joinpath("install.log").read_text()
+                artifact = (g.lib / "libRCN_DiagnosticsOld.so" if label == "unowned preserved copy"
+                            else g.imgdir / IMG)
+                check(f"38 {label}: refusal identifies the unowned artifact",
+                      f"artifact before path={artifact} type=file size=" in log
+                      and f"sha256={sha(artifact)}" in log
+                      and "preflight: slot=" in log and "diagnostics after end" in log
+                      and "unowned preserved library or HMI image; nothing changed" in g.request_receipt("FAILED")
+                      and "artifact before" not in g.request_receipt("FAILED"), g)
             if label == "unknown stock slot":
                 reason = f"unknown stock slot: observed SHA-256 {digest(PREVIOUS)}"
                 check("38 unknown stock slot: fingerprint in log and failure receipt",
                       reason in g.log() and reason in g.failed_text(), g)
+        g.reset()
+        (g.mp / "Version.inf").write_text(
+            "Version Number = SYNCGen3.0_3.4.23188_PRODUCT PRIVATE-VALUE\n")
+        (g.usb / "YAFC-VERSION").write_text("v1\nPRIVATE-VALUE\n")
+        (g.fake / "extra").write_text("/dev/private on /private/PRIVATE-VALUE type qnx6 (ro)\n")
+        g.arm("RUN-YAFC-REMOVE")
+        r = g.dispatch()
+        log = g.last_request().joinpath("install.log").read_text()
+        check("38 diagnostics: malformed version and unrelated mounts never leak",
+              r.returncode == 0 and "sync_version=unknown" in log
+              and "release_version=unknown" in log and "PRIVATE-VALUE" not in log, g)
 
         # 39. another boot overlay providing a target path is refused. The
         # inspection now runs after the mount stack is reduced, so the refusal

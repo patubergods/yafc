@@ -150,6 +150,8 @@ for variant, entries in names.items():
         bad("%s zip missing %s" % (variant, missing))
     else:
         good("%s zip has the stick layout" % variant)
+    if files.get("YAFC-VERSION") != b"2.3.4\n":
+        bad("%s zip has a missing or incorrect diagnostic release version" % variant)
     archived_fragments = {n: files[n] for n in entries
                           if n.startswith("yafc-payload/hmi/") and n.endswith(".fragment")}
     if archived_fragments != fragments:

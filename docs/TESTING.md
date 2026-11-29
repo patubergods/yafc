@@ -13,6 +13,9 @@ repository does not paper over it.
 | `sh tools/test-apply-hmi-fragments.sh` | the HMI applier: idempotent, and it refuses a source that does not match the anchors. |
 | `sh tools/test-make-release.sh` | the release assembly, with a stub payload so no cross toolchain is needed: only install and uninstall zips, one correct marker each, the stick layout at the zip root, no `.running` or private tokens, the new `START-HERE.txt` wording (two-minute message, the `yafc-install/` logs, the issue page), all fragments and Hero icons byte for byte, and `SHA256SUMS` that verify and match across two runs. |
 
+The installer suite also checks the retained diagnostic log for successful and refused requests.
+The release test checks the `YAFC-VERSION` label in both ZIPs.
+
 Run them in WSL Ubuntu from the repository root. The installer suite needs `dash`, `openssl`,
 `tar`, Node.js and Python 3. If WSL has no `node`, the suite uses Windows `node.exe` on PATH.
 Its mock mounts expose actual staged file contents; they do not
