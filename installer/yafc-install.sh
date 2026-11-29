@@ -54,6 +54,7 @@ DEV=${YAFC_HMI_DEV:-/dev/yafchmi0}
 CONFIG=$DATA/camera.conf
 OWNER=$DATA/installer-owner
 JOURNAL=$DATA/installer-pending
+LEGACY_INTENT=
 LOCK=$SCRATCH.lock
 # Recorded stock build of libRCN_DiagnosticsLib.so, one radio. Any other unowned
 # slot (other firmware or units) is refused until its digest is independently
@@ -62,6 +63,7 @@ FACTORY=af2278a253732f8f641c06c5279c3bbff48e0acdf439a11c36ddf6e440e62481
 LIB=$MP/apps/usr/lib
 SLOT=$LIB/libRCN_DiagnosticsLib.so
 PRESERVED=$LIB/libRCN_DiagnosticsOld.so
+LEGACY=$LIB/libRCN_DiagnosticsOld2.so
 NEW=$M/libyafc.so
 PROBE=$M/slotprobe
 # Never edit these: they are the unit's own recovery path. Their checksums are
@@ -72,6 +74,7 @@ exists() { [ -e "$1" ] || [ -L "$1" ]; }
 plain() { [ -f "$1" ] && [ ! -L "$1" ]; }
 directory() { [ -d "$1" ] && [ ! -L "$1" ]; }
 appendable() { ! exists "$1" || plain "$1"; }
+either() { [ "$1" = "$2" ] || [ "$1" = "$3" ]; }
 request_id() { case "$1" in ''|*[!0-9T-]*) return 1 ;; esac; }
 sha() {
   plain "$1" || return 1
@@ -98,6 +101,7 @@ for file in "$REPORT/install.log" "$REPORT/DONE" "$REPORT/FAILED"; do
 done
 LOG=$OUT/install.log
 ( umask 077; set -C; : > "$LOG" ) || exit 3
+LEGACY_INTENT=$DATA/.installer-legacy.$REQUEST
 # Request-specific temporary names: a stale one never blocks a later request.
 BUILD=$IMGDIR/.yafc-build.$REQUEST.img
 RESTORE_IMG=$IMGDIR/.yafc-restore.$REQUEST.img
@@ -146,12 +150,17 @@ diagnostics() ( # Isolate best-effort observations from transaction variables.
         $0 ~ /^[A-Za-z0-9_./()=, +:-]+$/ { print }
     ' | while IFS= read -r row; do say "mount $when: $row" || :; done
   fi
-  for path in "$SLOT" "$PRESERVED" "$IMG" "$OWNER" "$JOURNAL"; do
+  for path in "$SLOT" "$PRESERVED" "$LEGACY" "$LEGACY_INTENT" "$IMG" "$OWNER" "$JOURNAL"; do
     diag_artifact "$when" "$path"
   done
   if directory "$JOURNAL"; then
-    for part in before owner.before mounts logo layers scripts seal slot old image after after.new; do
+    for part in before owner.before mounts logo layers scripts seal slot old old2 image after after.new; do
       diag_artifact "$when" "$JOURNAL/$part"
+    done
+  fi
+  if directory "$LEGACY_INTENT"; then
+    for part in intent mounts logo layers scripts seal; do
+      diag_artifact "$when legacy-intent" "$LEGACY_INTENT/$part"
     done
   fi
   for path in "$IMGDIR"/overlay*.img; do
@@ -486,6 +495,8 @@ probe_installed() {
 }
 
 FAILMSG=
+legacy_sha=
+legacy_committed=0
 RC=0
 MOUNT_ERROR=
 PROBE_ERROR=
@@ -498,6 +509,10 @@ config_tmp_owned=0
 loop_starting=0
 loop_pid=
 journal_owned=0
+before_old2=-
+next_old2=-
+legacy_rollback=0
+recover_old2=-
 base_dirty=0
 MOUNTS0=
 SUMS0=
@@ -725,30 +740,54 @@ do_hmi() {
   fi
 }
 
-# --- ownership and the journal -----------------------------------------------------
 # An owner record is a constrained tuple of authenticated byte digests, not a
-# declaration that an arbitrary pre-existing Old file belongs to us:
-#   YAFC1 <stock> <slot> <preserved or -> <image or ->
+# declaration that an arbitrary pre-existing Old file belongs to us. The optional
+# sixth field is the exact factory bytes preserved from a recovered legacy Old:
+#   YAFC1 <stock> <slot> <preserved or -> <image or -> [<legacy Old2 or ->]
 state_record() {
   plain "$1" && awk -v stock="$FACTORY" '
     function hash(s) { return length(s) == 64 && s ~ /^[0-9a-f]+$/ }
-    NR != 1 || NF != 5 || $1 != "YAFC1" || $2 != stock || !hash($3) ||
-      $0 != $1 " " $2 " " $3 " " $4 " " $5 { exit 1 }
-    $4 == "-" { if ($3 != stock || $5 != "-") exit 1; print; next }
+    NR != 1 || (NF != 5 && NF != 6) || $1 != "YAFC1" || $2 != stock || !hash($3) ||
+      (NF == 6 && $6 != "-" && $6 != stock) ||
+      $0 != $1 " " $2 " " $3 " " $4 " " $5 (NF == 6 ? " " $6 : "") { exit 1 }
+    $4 == "-" { if ($3 != stock || $5 != "-" || (NF == 6 && $6 != "-" && $6 != stock)) exit 1; print; next }
+    $3 == stock && $4 == stock && NF == 6 && $6 == stock { print; next }
     $4 != stock || $3 == stock || ($5 != "-" && !hash($5)) { exit 1 }
     { print }
     END { if (NR != 1) exit 1 }
   ' "$1"
 }
-
 read_pair() {
   directory "$MP/apps" && directory "$MP/apps/usr" && directory "$LIB" &&
     have_slot=$(sha "$SLOT") && have_old=$(fingerprint "$PRESERVED") &&
+    have_old2=$(fingerprint "$LEGACY") &&
     have_image=$(fingerprint "$IMG") && have_owner=$(fingerprint "$OWNER")
 }
-
 seal() {
-  for part in before owner.before mounts logo layers scripts; do sha "$1/$part" || return 1; done
+  for part in before owner.before mounts logo layers scripts slot; do sha "$1/$part" || return 1; done
+  for part in old old2 image; do
+    if exists "$1/$part"; then sha "$1/$part" || return 1; fi
+  done
+}
+unchanged_pair() {
+  read_pair &&
+    [ "$have_slot $have_old $have_old2 $have_image $have_owner" = "$before_slot $before_old $before_old2 $before_image $before_owner" ]
+}
+legacy_seal() {
+  for part in intent mounts logo layers scripts; do sha "$1/$part" || return 1; done
+}
+write_legacy_intent() {
+  ( umask 077; mkdir "$LEGACY_INTENT" ) || return 1
+  printf 'YAFC1 %s %s\n' "$FACTORY" "$before_slot" > "$LEGACY_INTENT/intent" &&
+    printf '%s\n' "$MOUNTS0" > "$LEGACY_INTENT/mounts" &&
+    printf '%s\n' "$LOGO0" > "$LEGACY_INTENT/logo" &&
+    printf '%s\n' "$LAYERS" > "$LEGACY_INTENT/layers" &&
+    printf '%s\n' "$SUMS0" > "$LEGACY_INTENT/scripts" &&
+    legacy_seal "$LEGACY_INTENT" > "$LEGACY_INTENT/seal" && sync3
+}
+remove_legacy_intent() {
+  rm -rf "$LEGACY_INTENT" 2>> "$LOG" || return 1
+  sync3
 }
 
 # Persist the exact previous files, mount order, other-layer digests and script
@@ -766,6 +805,8 @@ snapshot() {
      cp "$SLOT" "$prepare/slot" && [ "$(sha "$prepare/slot")" = "$before_slot" ] &&
      { [ "$before_old" = - ] ||
        { cp "$PRESERVED" "$prepare/old" && [ "$(sha "$prepare/old")" = "$before_old" ]; }; } &&
+     { [ "$before_old2" = - ] ||
+       { cp "$LEGACY" "$prepare/old2" && [ "$(sha "$prepare/old2")" = "$before_old2" ]; }; } &&
      { [ "$before_image" = - ] ||
        { cp "$IMG" "$prepare/image" && [ "$(sha "$prepare/image")" = "$before_image" ]; }; } &&
      seal "$prepare" > "$prepare/seal" && sync3 && unchanged_pair &&
@@ -784,45 +825,58 @@ load_journal() {
     journal_seal=$(seal "$JOURNAL") && [ "$journal_seal" = "$(cat "$JOURNAL/seal")" ] &&
     before_record=$(state_record "$JOURNAL/before") || return 1
   set -- $before_record
-  before_slot=$3 before_old=$4 before_image=$5
+  before_slot=$3 before_old=$4 before_image=$5 before_old2=${6:--}
+  [ "$(fingerprint "$JOURNAL/old2")" = "$before_old2" ] || return 1
   before_owner=$(cat "$JOURNAL/owner.before") &&
     { [ "$before_owner" = - ] || [ "$before_owner" = "$(sha "$JOURNAL/before")" ]; } &&
     [ "$(sha "$JOURNAL/slot")" = "$before_slot" ] &&
     [ "$(fingerprint "$JOURNAL/old")" = "$before_old" ] &&
     [ "$(fingerprint "$JOURNAL/image")" = "$before_image" ] || return 1
-  # An absent owner record is only valid for the clean, recorded stock slot.
-  [ "$before_owner" != - ] || [ "$before_slot $before_old $before_image" = "$FACTORY - -" ] || return 1
+  # An absent owner record is only valid for the clean stock slot or the exact
+  # authenticated legacy pair.
+  [ "$before_owner" != - ] ||
+    [ "$before_slot $before_old $before_image" = "$FACTORY - -" ] ||
+    [ "$before_slot $before_old $before_old2 $before_image" = "$FACTORY $FACTORY $FACTORY -" ] || return 1
   MOUNTS0=$(cat "$JOURNAL/mounts") && validate_stack "$MOUNTS0" &&
     LOGO0=$(cat "$JOURNAL/logo") && { [ "$LOGO0" = 0 ] || [ "$LOGO0" = 1 ]; } &&
     LAYERS=$(cat "$JOURNAL/layers") && SUMS0=$(cat "$JOURNAL/scripts") && [ -n "$SUMS0" ] || return 1
   next_slot=$before_slot next_old=$before_old next_image=$before_image next_owner=$before_owner
+  next_old2=$before_old2
   if exists "$JOURNAL/after"; then
     after_record=$(state_record "$JOURNAL/after") || return 1
     set -- $after_record
     next_slot=$3 next_old=$4 next_image=$5 next_owner=$(sha "$JOURNAL/after") || return 1
+    next_old2=${6:--}
+  fi
+  legacy_rollback=0
+  recover_old2=$next_old2
+  if [ "$before_old2" != - ] && [ "$before_old" = - ] &&
+     [ "$next_old" = "$FACTORY" ] && [ "$next_old2" = "$before_old2" ]; then
+    legacy_rollback=1
+    recover_old2=-
   fi
 }
 
-prepare_change() {  # prepare_change SLOT OLD IMAGE: record the intended state first
-  ( umask 077; set -C; printf 'YAFC1 %s %s %s %s\n' "$FACTORY" "$1" "$2" "$3" > "$JOURNAL/after.new" ) &&
+prepare_change() {  # prepare_change SLOT OLD IMAGE OLD2: record the intended state first
+  if [ "$4" = - ] && [ "$before_old2" = - ]; then
+    record="YAFC1 $FACTORY $1 $2 $3"
+  else
+    record="YAFC1 $FACTORY $1 $2 $3 $4"
+  fi
+  ( umask 077; set -C; printf '%s\n' "$record" > "$JOURNAL/after.new" ) &&
     state_record "$JOURNAL/after.new" >/dev/null && sync3 &&
     mv "$JOURNAL/after.new" "$JOURNAL/after" && sync3 && load_journal
-}
-
-unchanged_pair() {
-  read_pair &&
-    [ "$have_slot $have_old $have_image $have_owner" = "$before_slot $before_old $before_image $before_owner" ]
 }
 
 verify_layers() {
   layer_inventory hashes && [ "$inventory" = "$LAYERS" ]
 }
 
-either() { [ "$1" = "$2" ] || [ "$1" = "$3" ]; }
 known_pair() {
   read_pair &&
     either "$have_slot" "$before_slot" "$next_slot" &&
     either "$have_old" "$before_old" "$next_old" &&
+    either "$have_old2" "$before_old2" "$next_old2" &&
     either "$have_image" "$before_image" "$next_image" &&
     either "$have_owner" "$before_owner" "$next_owner"
 }
@@ -842,26 +896,82 @@ change_file() {  # change_file DEST BEFORE PLANNED DESIRED SOURCE TEMP MODE
 rollback() {
   load_journal && verify_layers && known_pair || return 1
   recovery_stack=$(mp_lines) && validate_stack "$recovery_stack" || return 1
-  if [ "$recovery_stack" = "$MOUNTS0" ] && unchanged_pair && [ "$base_dirty" = 0 ]; then
+  if [ "$recovery_stack" = "$MOUNTS0" ] && unchanged_pair && [ "$base_dirty" = 0 ] &&
+     [ "$legacy_rollback" = 0 ]; then
     logo_restore && check_scripts "$SUMS0"
     return
   fi
   reduce_mounts "$recovery_stack" && known_pair || return 1
-  if [ "$have_slot $have_old" != "$before_slot $before_old" ]; then
+  if [ "$legacy_rollback" = 1 ] || [ "$have_slot $have_old" != "$before_slot $before_old" ]; then
     # The slot never points at YAFC without the stock copy beside it.
     base_write || return 1
     if [ "$before_old" != - ]; then
       change_file "$PRESERVED" "$before_old" "$next_old" "$before_old" "$JOURNAL/old" "$TMP" 755 || return 1
     fi
     change_file "$SLOT" "$before_slot" "$next_slot" "$before_slot" "$JOURNAL/slot" "$TMP" 755 || return 1
-    if [ "$before_old" = - ]; then
-      change_file "$PRESERVED" "$before_old" "$next_old" - "" "$TMP" 755 || return 1
+    if [ "$before_old" = - ] && [ "$legacy_rollback" = 1 ]; then
+      change_file "$PRESERVED" "$before_old" "$next_old" "$FACTORY" "$JOURNAL/slot" "$TMP" 755 || return 1
     fi
   fi
+  if [ "$before_old" = - ] && [ "$legacy_rollback" = 0 ]; then
+    change_file "$PRESERVED" "$before_old" "$next_old" - "" "$TMP" 755 || return 1
+  fi
+  change_file "$LEGACY" "$before_old2" "$recover_old2" "$before_old2" "$JOURNAL/old2" "$TMP" 644 &&
+    [ "$before_old2" = "$recover_old2" ] || [ "$before_old2" = - ] ||
+      say "legacy-restore: restored $LEGACY sha256=$before_old2" || return 1
   change_file "$IMG" "$before_image" "$next_image" "$before_image" "$JOURNAL/image" "$RESTORE_IMG" 644 &&
     change_file "$OWNER" "$before_owner" "$next_owner" "$before_owner" "$JOURNAL/before" "$OWNER_TMP" 600 &&
     restore_base && verify_layers && replay_mounts "$MOUNTS0" &&
-    unchanged_pair && [ "$(mp_lines)" = "$MOUNTS0" ] && check_scripts "$SUMS0"
+    { [ "$legacy_rollback" = 1 ] &&
+        [ "$have_slot $have_old $have_old2 $have_image $have_owner" = "$before_slot $FACTORY - $before_image $before_owner" ] ||
+      [ "$legacy_rollback" = 0 ] && unchanged_pair; } &&
+    [ "$(mp_lines)" = "$MOUNTS0" ] && check_scripts "$SUMS0"
+}
+find_legacy_intent() {
+  exists "$LEGACY_INTENT" && return 0
+  set -- "$DATA"/.installer-legacy.*
+  [ $# -eq 1 ] && directory "$1" && plain "$1/seal" || return 1
+  LEGACY_INTENT=$1
+}
+
+recover_legacy() {
+  directory "$LEGACY_INTENT" && plain "$LEGACY_INTENT/seal" &&
+    legacy_intent_seal=$(legacy_seal "$LEGACY_INTENT") &&
+    [ "$legacy_intent_seal" = "$(cat "$LEGACY_INTENT/seal")" ] &&
+    intent_record=$(cat "$LEGACY_INTENT/intent") &&
+    set -- $intent_record &&
+    [ $# -eq 3 ] && [ "$1" = YAFC1 ] && [ "$2" = "$FACTORY" ] &&
+    legacy_sha=$2 && [ "$3" = "$FACTORY" ] &&
+    MOUNTS0=$(cat "$LEGACY_INTENT/mounts") && validate_stack "$MOUNTS0" &&
+    LOGO0=$(cat "$LEGACY_INTENT/logo") && { [ "$LOGO0" = 0 ] || [ "$LOGO0" = 1 ]; } &&
+    LAYERS=$(cat "$LEGACY_INTENT/layers") && SUMS0=$(cat "$LEGACY_INTENT/scripts") &&
+    [ -n "$SUMS0" ] || return 1
+  read_pair || return 1
+  [ "$have_image" = - ] && [ "$have_owner" = - ] || return 1
+  recovery_stack=$(mp_lines) && validate_stack "$recovery_stack" &&
+    reduce_mounts "$recovery_stack" || return 1
+  if [ "$have_slot" = "$FACTORY" ] && [ "$have_old" = "$legacy_sha" ] && [ "$have_old2" = - ]; then
+    :
+  elif [ "$have_slot" = "$FACTORY" ] && [ "$have_old" = - ] && [ "$have_old2" = "$legacy_sha" ]; then
+    base_write || return 1
+    run_logged legacy-restore mv "$LEGACY" "$PRESERVED" 2>> "$LOG" && sync3 &&
+      [ "$(sha "$PRESERVED")" = "$legacy_sha" ] && ! exists "$LEGACY" || return 1
+  elif [ "$have_slot" = "$FACTORY" ] && [ "$have_old" = "$legacy_sha" ] && [ "$have_old2" = "$legacy_sha" ]; then
+    base_write || return 1
+    rm "$PRESERVED" && sync3 &&
+      run_logged legacy-restore mv "$LEGACY" "$PRESERVED" 2>> "$LOG" && sync3 &&
+      [ "$(sha "$PRESERVED")" = "$legacy_sha" ] && ! exists "$LEGACY" || return 1
+  elif [ "$have_slot" = - ] && [ "$have_old" = - ] && [ "$have_old2" = "$legacy_sha" ]; then
+    base_write || return 1
+    run_logged legacy-restore mv "$LEGACY" "$SLOT" 2>> "$LOG" && sync3 &&
+      [ "$(sha "$SLOT")" = "$legacy_sha" ] && ! exists "$LEGACY" || return 1
+  else
+    return 1
+  fi
+  restore_base && verify_layers && replay_mounts "$MOUNTS0" &&
+    [ "$(mp_lines)" = "$MOUNTS0" ] && check_scripts "$SUMS0" &&
+    remove_legacy_intent &&
+    say "legacy-restore: restored $SLOT sha256=$legacy_sha; Old2 absent" || return 1
 }
 
 settle_journal() {
@@ -870,11 +980,13 @@ settle_journal() {
   settled=$DATA/.installer-settled.$REQUEST
   ! exists "$settled" && mv "$JOURNAL" "$settled" || return 1
   journal_owned=0
+  legacy_committed=1
+  remove_legacy_intent || true
   if ! sync3; then
     FAILMSG="transaction rename completed but commit durability is unknown; inspect $settled"
     return 1
   fi
-  for part in before owner.before mounts logo layers scripts seal slot old image after after.new; do
+  for part in before owner.before mounts logo layers scripts seal slot old old2 image after after.new; do
     if exists "$settled/$part"; then
       plain "$settled/$part" && rm "$settled/$part" ||
         { say "warning: settled journal retained at $settled"; return 0; }
@@ -888,7 +1000,6 @@ cleanup_failed() {
   FAILMSG="${FAILMSG:+$FAILMSG; }$1"
   [ "$RC" -ne 0 ] || RC=$2
 }
-
 finish() {
   status=$?
   trap - EXIT
@@ -898,7 +1009,7 @@ finish() {
   PHASE=cleanup
   say "cleanup: entered after stage=$failed_phase exit=$status journal_owned=$journal_owned" || true
   if [ "$journal_owned" = 1 ]; then
-    if [ "$MODE" != recover ] && rollback; then
+    if rollback; then
       say "rollback: previous state and mount order verified" || true
       if settle_journal; then
         cleanup_failed "rolled back after stage $failed_phase: the previous library bytes are back in the slot; previous backup, image, ownership and mount order verified" 4
@@ -912,12 +1023,16 @@ finish() {
       observed=$(mp_lines) || observed=unreadable
       cleanup_failed "cannot verify restoration after stage $failed_phase; journal retained at $JOURNAL for RUN-YAFC-RECOVER after a restart or manual recovery; expected mounts [$MOUNTS0]; observed mounts [$observed]" 5
     fi
-  elif [ -n "$MOUNTS0" ]; then
-    if restore_stack "$MOUNTS0"; then
-      [ "$RC" -eq 6 ] || [ -z "$SUMS0" ] || check_scripts "$SUMS0" || cleanup_failed "$SCRIPT_ERROR" 6
+  fi
+  if [ "$journal_owned" != 1 ] && [ -n "$MOUNTS0" ]; then
+    restore_stack "$MOUNTS0" || cleanup_failed "cannot restore original mount order" 5
+  fi
+  if [ "$legacy_committed" = 0 ] && [ "$journal_owned" != 1 ] && find_legacy_intent; then
+    if [ "$failed_phase" != recovery ] && recover_legacy; then
+      cleanup_failed "rolled back after stage $failed_phase: the legacy duplicate is back in the slot as the preserved copy and Old2 was removed; no other change" 4
     else
-      observed=$(mp_lines) || observed=unreadable
-      cleanup_failed "cannot restore the exact $MP mount order without forcing; no slot, backup or image write was made; a restart remounts the boot images; expected [$MOUNTS0]; observed [$observed]" 5
+      restore_base || true
+      cleanup_failed "legacy rename restoration not verified; intent retained" 4
     fi
   fi
   if unmount_image && stop_loopback; then
@@ -961,16 +1076,23 @@ say "preflight: storage and lock verified; base=${BASEDEV:-not found}" || true
 if [ "$MODE" = recover ]; then
   PHASE=recovery
   say "recovery: authenticating journal and restoring previous state" || true
-  exists "$JOURNAL" || abort "no pending installer transaction to recover" 3
-  journal_owned=1
-  rollback || abort "recovery refused: unauthenticated journal, unknown file state, busy layer or write/read-back failure" 5
-  say "previous slot, backup, image, ownership and mount order verified"
-  settle_journal || abort "${FAILMSG:-cannot finalize recovery}"
+  if exists "$JOURNAL"; then
+    journal_owned=1
+    rollback || abort "recovery refused: unauthenticated journal, unknown file state, busy layer or write/read-back failure" 5
+    say "previous slot, backup, image, ownership and mount order verified"
+    settle_journal || abort "${FAILMSG:-cannot finalize recovery}"
+  elif find_legacy_intent; then
+    recover_legacy || abort "legacy rename recovery refused: unauthenticated intent or unknown file state" 5
+  else
+    abort "no pending installer transaction to recover" 3
+  fi
   exit 0
 fi
 
 ! exists "$JOURNAL" ||
   abort "pending transaction from an interrupted request; preserve the logs and use RUN-YAFC-RECOVER" 3
+! find_legacy_intent ||
+  abort "pending legacy rename intent; use RUN-YAFC-RECOVER" 3
 stack0=$(mp_lines) && validate_stack "$stack0" || {
   say "mount table at refusal (base device: ${BASEDEV:-not found}):"
   mount 2>/dev/null | awk -v root="$MP" '$2 == "on" && ($3 == root || index($3, root "/") == 1) &&
@@ -982,18 +1104,30 @@ MOUNTS0=$stack0
 say "preflight: mount stack verified" || true
 logo_now=$(logo_line) || abort "unexpected mount stack: cannot read the mount table" 3
 [ -z "$logo_now" ] || LOGO0=1
-read_pair || abort "active slot, stock backup, image or ownership record is not a plain readable file" 3
-before_slot=$have_slot before_old=$have_old before_image=$have_image before_owner=$have_owner
+read_pair || abort "active slot, stock backup, legacy backup, image or ownership record is not a plain readable file" 3
+before_slot=$have_slot before_old=$have_old before_old2=$have_old2 before_image=$have_image before_owner=$have_owner
 say "preflight: slot=$before_slot preserved=$before_old image=$before_image owner=$before_owner" || true
 before_record="YAFC1 $FACTORY $before_slot $before_old $before_image"
 if [ "$before_owner" = - ]; then
   [ "$before_slot" = "$FACTORY" ] ||
     abort "unknown stock slot: observed SHA-256 $before_slot; nothing changed" 3
-  [ "$before_old $before_image" = "- -" ] ||
-    abort "unowned preserved library or HMI image; nothing changed" 3
+  before_record="$before_record $before_old2"
+  if [ "$MODE" = install ] && [ "$before_old" = "$FACTORY" ]; then
+    [ "$before_image" = - ] ||
+      abort "unowned HMI image with legacy stock backup; nothing changed" 3
+    [ "$before_old2" = - ] ||
+      abort "legacy Old2 already exists; nothing changed" 3
+  else
+    [ "$before_old $before_image" = "- -" ] ||
+      abort "unowned preserved library or HMI image; nothing changed" 3
+    [ "$before_old2" = - ] || abort "unowned legacy Old2; nothing changed" 3
+  fi
 else
-  owner_record=$(state_record "$OWNER") && [ "$owner_record" = "$before_record" ] ||
+  owner_record=$(state_record "$OWNER") || abort "ownership record is malformed; nothing changed" 3
+  set -- $owner_record
+  [ "$3 $4 $5" = "$before_slot $before_old $before_image" ] && [ "${6:--}" = "$before_old2" ] ||
     abort "ownership record does not match the active slot, stock backup and HMI image; nothing changed" 3
+  before_record=$owner_record
 fi
 say "preflight: ownership verified" || true
 if { [ "$MODE" = remove ] && [ "$before_old" = - ]; } ||
@@ -1063,13 +1197,28 @@ fi
 
 # --- transaction ---------------------------------------------------------------------
 PHASE=journal
+if [ "$MODE" = install ] && [ "$before_owner" = - ] && [ "$before_old" = "$FACTORY" ]; then
+  write_legacy_intent || abort "cannot persist authenticated legacy rename intent"
+  base_write || abort "mount -uw failed before legacy rename"
+  legacy_sha=$before_old
+  run_logged legacy-rename mv "$PRESERVED" "$LEGACY" 2>> "$LOG" && sync3 &&
+    ! exists "$PRESERVED" && [ "$(sha "$LEGACY")" = "$legacy_sha" ] ||
+    abort "legacy rename failed; original Old or exact Old2 required for recovery"
+  say "legacy-rename: $PRESERVED -> $LEGACY sha256=$legacy_sha" || true
+  put_verified "$SLOT" "$legacy_sha" "$PRESERVED" "$TMP" 755 ||
+    abort "legacy backup failed; original Old or exact Old2 required for recovery"
+  before_old=$legacy_sha before_old2=$legacy_sha
+  before_record="YAFC1 $FACTORY $before_slot $before_old $before_image $before_old2"
+  say "legacy-backup: $PRESERVED sha256=$legacy_sha" || true
+fi
 say "journal: saving previous state" || true
 snapshot || abort "cannot persist exact previous files and mount order; no slot or image writes"
 load_journal || abort "cannot verify the saved previous files"
 say "journal: previous state authenticated" || true
+remove_legacy_intent || say "warning: authenticated legacy intent retained beside journal" || true
 case "$MODE" in
   install)
-    prepare_change "$new_sha" "$FACTORY" "$build_sha" ||
+    prepare_change "$new_sha" "$FACTORY" "$build_sha" "$next_old2" ||
       abort "cannot persist the intended slot and image digests"
     PHASE=slot-write
     base_write || abort "mount -uw failed"
@@ -1099,7 +1248,7 @@ case "$MODE" in
     restore_base || abort "cannot restore original base access (mount -ur failed)"
     ;;
   remove)
-    prepare_change "$FACTORY" - - || abort "cannot persist the intended stock state"
+    prepare_change "$FACTORY" - - - || abort "cannot persist the intended stock state"
     PHASE=slot-remove
     base_write && change_file "$SLOT" "$before_slot" "$next_slot" "$next_slot" "$JOURNAL/old" "$TMP" 755 &&
       change_file "$PRESERVED" "$before_old" "$next_old" - "" "$TMP" 755 ||
@@ -1112,7 +1261,7 @@ case "$MODE" in
       abort "cannot delete the owned HMI image" 12
     ;;
   remove-hmi)
-    prepare_change "$before_slot" "$before_old" - || abort "cannot persist the intended HMI-only removal"
+    prepare_change "$before_slot" "$before_old" - "$before_old2" || abort "cannot persist the intended HMI-only removal"
     PHASE=image-remove
     change_file "$IMG" "$before_image" "$next_image" - "" "$RESTORE_IMG" 644 ||
       abort "cannot delete the owned HMI image" 12
@@ -1132,7 +1281,7 @@ if [ "$MODE" != rehearse ]; then
   change_file "$OWNER" "$before_owner" "$next_owner" "$next_owner" "$JOURNAL/after" "$OWNER_TMP" 600 ||
     abort "cannot publish verified ownership"
 fi
-read_pair && [ "$have_slot $have_old $have_image $have_owner" = "$next_slot $next_old $next_image $next_owner" ] ||
+read_pair && [ "$have_slot $have_old $have_old2 $have_image $have_owner" = "$next_slot $next_old $next_old2 $next_image $next_owner" ] ||
   abort "commit read-back does not match the planned state"
 say "commit: slot, preserved library, image and owner read-back verified" || true
 settle_journal || abort "${FAILMSG:-cannot finalize installer transaction}"

@@ -57,11 +57,12 @@ see the unexpected entry. Beta.4 and earlier assumed partition 178 and no logo m
 
 ## "unowned preserved library or HMI image"
 
-The installer recognized the stock slot but found a preserved library or YAFC image without an
-ownership record. The detailed log distinguishes the files and shows their hashes. This attempt did
-not write the camera files. Do not delete or rename either file based on the receipt. The
-uninstaller applies the same ownership check. For a failure from an older ZIP, preserve the logs
-and establish which files are present with read-only diagnostics before deciding what to do.
+The installer found a preserved library or YAFC image without an ownership record. The detailed
+log distinguishes the files and shows their hashes. If both the slot and preserved library are
+the recorded stock build, the installer preserves the duplicate as `Old2` and creates a fresh
+stock backup before continuing. An unknown library, an existing `Old2`, or an unowned YAFC image
+is refused without deleting or renaming anything. Keep the request logs and use a fresh ZIP copy
+for the next authorized attempt.
 
 ## What to try, and what not to
 

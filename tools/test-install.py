@@ -263,6 +263,22 @@ exec /bin/cp "$@"
 '''
 FAKE_MV = "#!/bin/sh\n" + HOOK + r'''
 [ "$1" != -f ] || shift
+if [ "$1" = "$SLOT_MP/apps/usr/lib/libRCN_DiagnosticsOld.so" ] &&
+   [ "$2" = "$SLOT_MP/apps/usr/lib/libRCN_DiagnosticsOld2.so" ]; then
+  /bin/mv "$1" "$2"
+  fake_op "legacy-renamed $1 $2"
+  exit 0
+fi
+if [ "$2" = "$SLOT_MP/apps/usr/lib/libRCN_DiagnosticsOld.so" ] &&
+   [ -n "${FAKE_BACKUP_FAIL-}" ]; then
+  case "$1" in
+    "$SLOT_MP"/apps/usr/lib/.yafc-slot.*) fake_op "rename $1 $2"; exit 1 ;;
+  esac
+fi
+if [ "$2" = "$YAFC_DATA/installer-pending" ] && [ -n "${FAKE_JOURNAL_FAIL-}" ]; then
+  fake_op "rename $1 $2"
+  exit 1
+fi
 case "$2" in
   "$YAFC_IMGDIR"/overlay_00--yafc.img)
     fake_op "publish $1 $2"
@@ -746,7 +762,7 @@ def main() -> int:
         check("9 busy layer: aborts, nothing written, the popped layer is not forced under it",
               r.returncode == 5 and g.failed() and g.state() == fresh and not g.journal()
               and g.stack() == [OVL[1], BASE]
-              and "cannot restore the exact" in g.failed_text()
+              and "cannot unmount busy or inaccessible layer" in g.failed_text()
               and "busy" in g.failed_text()
               and not any(o.startswith(("mount -uw", "mount -b -r -t qnx6 -o before")) for o in g.ops()), g)
 
@@ -1143,7 +1159,7 @@ def main() -> int:
 
         # 38. ownership: never adopt or overwrite an unrecorded pair
         cases = (
-            ("unowned preserved copy", dict(preserved=VENDOR), None),
+            ("unknown unowned preserved copy", dict(preserved=PREVIOUS), None),
             ("unowned HMI image", dict(images=[IMG]), None),
             ("unknown stock slot", dict(live=PREVIOUS), None),
             ("record does not match", dict(live=YAFC, preserved=VENDOR, owned=True),
@@ -1190,6 +1206,102 @@ def main() -> int:
         check("38 diagnostics: malformed version and unrelated mounts never leak",
               r.returncode == 0 and "sync_version=unknown" in log
               and "release_version=unknown" in log and "PRIVATE-VALUE" not in log, g)
+
+        # 47. Johan's exact unowned stock/stock duplicate: rename Old to Old2,
+        # then make a fresh verified factory backup at Old before the transaction.
+        g.reset(preserved=VENDOR)
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch()
+        legacy = g.lib / "libRCN_DiagnosticsOld2.so"
+        log = g.last_request().joinpath("install.log").read_text()
+        check("47 Johan stock/stock: legacy Old renamed, fresh Old and Old2 verified",
+              r.returncode == 0 and g.done() and g.live() == yafc_sha
+              and g.preserved() == vendor_sha and sha(legacy) == vendor_sha
+              and legacy.read_bytes() == VENDOR and not g.journal()
+              and g.owner() == f"YAFC1 {vendor_sha} {yafc_sha} {vendor_sha} {g.image()} {vendor_sha}\n"
+              and f"legacy-rename: {g.lib / 'libRCN_DiagnosticsOld.so'} -> {legacy} sha256={vendor_sha}" in log
+              and f"artifact after path={legacy} type=file size={len(VENDOR)} sha256={vendor_sha}" in log, g)
+
+        # 48. A failed fresh backup puts the legacy duplicate back in the slot as
+        # Old and removes only the newly created Old2; it never adopts unknown bytes.
+        g.reset(preserved=VENDOR)
+        before = {p.name: p.read_bytes() for p in g.lib.iterdir()}
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(FAKE_BACKUP_FAIL="1")
+        check("48 legacy rename then backup failure: exact pre-rename state restored",
+              r.returncode == 4 and g.failed() and not g.done()
+              and g.state() == (vendor_sha, vendor_sha, None, None)
+              and not g.journal() and "back in the slot" in g.failed_text()
+              and {p.name: p.read_bytes() for p in g.lib.iterdir()} == before
+              and "legacy-restore:" in g.log() and not (g.fake / "rw").exists()
+              and not list(g.ydata.glob(".installer-legacy.*")), g)
+
+        # 48b. If the rename's own journal cannot be published, the exact
+        # rename is undone from the authenticated pre-rename intent.
+        g.reset(preserved=VENDOR)
+        before = {p.name: p.read_bytes() for p in g.lib.iterdir()}
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(FAKE_JOURNAL_FAIL="1")
+        check("48b prejournal failure after rename: original Old restored, Old2 removed",
+              r.returncode == 4 and g.failed() and not g.done()
+              and g.state() == (vendor_sha, vendor_sha, None, None)
+              and not g.journal() and "legacy-restore:" in g.log()
+              and {p.name: p.read_bytes() for p in g.lib.iterdir()} == before
+              and not (g.fake / "rw").exists()
+              and not list(g.ydata.glob(".installer-legacy.*")), g)
+
+        # 49. KILL after the actual rename but before the in-memory flag:
+        # the persisted intent authenticates Old2 and RECOVER restores Old.
+        g.reset(preserved=VENDOR)
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(FAKE_KILL="legacy-renamed@KILL")
+        check("49 legacy crash: authenticated intent retains Old2, no outcome receipt",
+              r.returncode == -signal.SIGKILL and not g.journal() and not g.done() and not g.failed()
+              and sha(g.lib / "libRCN_DiagnosticsOld2.so") == vendor_sha
+              and not (g.lib / "libRCN_DiagnosticsOld.so").exists()
+              and len(list(g.ydata.glob(".installer-legacy.*"))) == 1, g)
+        g.reboot()
+        (g.usb / "RUN-YAFC-INSTALL.running").unlink()
+        g.arm("RUN-YAFC-RECOVER")
+        r = g.dispatch()
+        check("49 legacy recover: renamed bytes restored to Old, new Old2 removed",
+              r.returncode == 0 and g.done()
+              and g.state() == (vendor_sha, vendor_sha, None, None) and not g.journal()
+              and "legacy-restore:" in g.log()
+              and "operation verified" in g.request_receipt("DONE")
+              and not (g.fake / "rw").exists()
+              and not list(g.ydata.glob(".installer-legacy.*"))
+              and f"artifact after path={g.lib / 'libRCN_DiagnosticsOld2.so'} type=absent" in g.log(), g)
+
+        # 50. Unknown Old and a pre-existing Old2 are both refusal evidence.
+        for label, preserved, old2 in (("unknown Old", PREVIOUS, None),
+                                       ("existing Old2", VENDOR, b"UNRELATED-Old2")):
+            g.reset(preserved=preserved)
+            if old2 is not None:
+                (g.lib / "libRCN_DiagnosticsOld2.so").write_bytes(old2)
+            lib_before = {p.name: p.read_bytes() for p in g.lib.iterdir()}
+            g.arm("RUN-YAFC-INSTALL")
+            r = g.dispatch()
+            check(f"50 {label}: refused without rename, deletion or replacement",
+                  r.returncode == 3 and g.failed() and not g.done() and not g.ops()
+                  and {p.name: p.read_bytes() for p in g.lib.iterdir()} == lib_before
+                  and not g.journal()
+                  and ("unowned preserved library or HMI image" in g.failed_text() if old2 is None
+                       else "legacy Old2 already exists" in g.failed_text()), g)
+
+        # 51. Strict ownership authentication refuses an owned five-field record
+        # when an unrelated Old2 appears; the bytes and record stay untouched.
+        g.reset(live=YAFC, preserved=VENDOR, owned=True)
+        unrelated = b"UNRELATED-owned-Old2"
+        (g.lib / "libRCN_DiagnosticsOld2.so").write_bytes(unrelated)
+        owner = g.owner()
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch()
+        check("51 owned non-regression: strict record check refuses unrelated Old2 untouched",
+              r.returncode == 3 and g.failed() and not g.done() and not g.ops()
+              and g.owner() == owner and len(owner.split()) == 5
+              and (g.lib / "libRCN_DiagnosticsOld2.so").read_bytes() == unrelated
+              and "ownership record does not match" in g.failed_text(), g)
 
         # 39. another boot overlay providing a target path is refused. The
         # inspection now runs after the mount stack is reduced, so the refusal

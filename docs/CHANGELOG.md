@@ -10,6 +10,9 @@ mods; anything before the split is not part of this repository.
   transaction stages and rollback evidence. Keep the short receipts and safety checks unchanged.
 - Replace the day and night Hero artwork with a top-down vehicle and surround/sensor marks.
   Both selectors still use the same icon key and five states per theme.
+- Recover the exact stock/stock duplicate left by the early beta: preserve the duplicate as
+  `libRCN_DiagnosticsOld2.so` and create a fresh verified stock backup. Unknown files and an
+  existing `Old2` remain refusals; interrupted rename or backup work restores the prior state.
 
 - Log the observed SHA-256 when refusing an unknown unowned stock library.
   The accepted stock fingerprint and preflight checks are unchanged.
