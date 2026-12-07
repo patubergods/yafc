@@ -3,7 +3,19 @@
 Dates are UTC. This project was split out of a larger project that also covers the vehicle's other
 mods; anything before the split is not part of this repository.
 
-## Unreleased
+## YAFC 0.1.0-beta.10 — Final Beta
+
+YAFC is unofficial beta software, provided AS IS without warranty express or implied. Install and
+use it at your own risk; no support is provided. The issue tracker is for bug reports only.
+It is suitable for broader testing, not fully developed or supported. Major issues may be fixed,
+but no updates are promised. A working beta.9 install does not need reinstalling.
+
+Other fullscreen camera mods and third-party app stores have shown install conflicts. Before
+installing YAFC, remove them with their documented uninstallers, restart SYNC, and verify clean
+removal. If verification is not possible, stop; do not force removal or manually delete files.
+
+Testers reported a beta.9 install after a third-party app store was removed and a successful install
+on SYNC build 26057. These reports do not establish broad compatibility or beta.10 radio results.
 
 - The dispatcher now recognises a stick whose only leftover is `RUN-YAFC-*.running`, from a run
   that stopped after the marker was consumed. It says the earlier request did not finish and

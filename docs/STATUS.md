@@ -1,15 +1,22 @@
 # Status
 
-Last updated 2026-11-27. Everything here is one of three labels: **verified on one radio**,
-**host-verified**, **UNPROVEN**. A label is not upgraded by inference.
+YAFC 0.1.0-beta.10 is the Final Beta, provided AS IS without warranty express or implied. Install
+and use it at your own risk; no support is provided. A working beta.9 install need not be
+reinstalled. Evidence labels distinguish observations from host checks and unproven behavior.
 
 ## In one line
 
 The packaged installer was run on one 2020 Explorer ST (10-inch portrait): install, uninstall and
 reinstall all completed, and the owner saw every front and rear view, the view selector, Zoomed
 View, the Hero icon and the "Please wait" cover work after the install. That is **verified on one
-radio**. Every other vehicle and firmware, `RUN-YAFC-RECOVER`, the DISABLE kill switch live,
+radio**. Testers later reported a beta.9 install after removing a third-party app store and a
+successful install on SYNC build 26057. These reports are not controlled compatibility verification
+and do not establish beta.10 radio results. `RUN-YAFC-RECOVER`, the DISABLE kill switch live,
 rehearsal on a radio, and the QNX items below stay **UNPROVEN**.
+
+Other fullscreen camera mods and third-party app stores have shown install conflicts. Before
+installing YAFC, remove them with their documented uninstallers and restart SYNC. Stop if clean
+removal cannot be verified; do not force removal or manually delete their files.
 
 ## Component state
 
@@ -54,8 +61,7 @@ These are one unit's observations, not a specification.
 
 ## What is not established
 
-- Any run of the public edition on a radio other than the one 2020 Explorer ST, including the USB
-  HMI image build and publication there.
+- Controlled compatibility across other vehicles and firmware, including beta.10 radio behavior.
 - Loader binding of `libyafc.so` inside the camera on the observed build. This is exactly what the
   probe is for.
 - Whether the camera keeps post-and-flip through the composed rectangle without a stall, and how

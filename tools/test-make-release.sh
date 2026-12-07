@@ -79,7 +79,7 @@ def good(msg):
 VARIANTS = {"install": "INSTALL", "uninstall": "REMOVE"}
 FORBIDDEN = re.compile(r"\bpat\b|PAT_|pat-rvc|patcam")
 HOSTPATH = re.compile(r"/home/|/Users/|/mnt/c/|[A-Za-z]:[\\/](?:Users|home|Windows)")
-TEXT_MAX = 40
+TEXT_MAX = 46
 DOCS = "https://github.com/patubergods/yafc/blob/main/docs/"
 fragments = {"yafc-payload/hmi/" + p.name: p.read_bytes()
              for p in Path(sys.argv[2]).glob("*.fragment")}
@@ -194,14 +194,23 @@ for variant, entries in names.items():
         good("%s START-HERE.txt opens with the WARNING block" % variant)
     phrases = ("2020 Explorer ST", "other vehicles are unproven", "FMods",
                "about two minutes", "yafc-install/", "seen.log", "issues/new/choose",
-               "parked", "at your own risk", "warranty", DOCS + "DISCLAIMER.md",
-               DOCS + "RECOVERY.md", "request ID", "Do not retry.")
+               "parked", "at your own risk", "AS IS", "warranty, express or implied",
+               "No support is provided", "BUG REPORTS ONLY", DOCS + "DISCLAIMER.md",
+               DOCS + "RECOVERY.md", "request ID", "Do not retry.",
+               "BEFORE INSTALLING YAFC (not required to uninstall YAFC)",
+               "fullscreen camera mods and third-party app stores",
+               "documented uninstallers, then restart SYNC",
+               "Stop if you cannot verify clean removal",
+               "Do not force removal or manually delete files")
     if variant == "install":
         phrases += ("fullscreen rear video appeared early", "The 360 view",
                     "parking sensors and view-selection buttons appeared later")
     for phrase in phrases:
         if phrase not in start:
             bad("%s START-HERE.txt lacks %r" % (variant, phrase))
+    prerequisite = start.find("BEFORE INSTALLING YAFC")
+    if prerequisite < 0 or prerequisite > start.find("WHAT THIS STICK DOES"):
+        bad("%s START-HERE.txt does not put the install prerequisite early" % variant)
     if "RUN-YAFC-%s.running" % VARIANTS[variant] not in start:
         bad("%s START-HERE.txt does not name its own .running marker" % variant)
     else:
