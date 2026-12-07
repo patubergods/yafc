@@ -9,6 +9,12 @@ Just want a file to put on a USB drive, with no build? Start at
 
 Use is at your own risk, with no warranty, no support and no liability. See [SAFETY.md](SAFETY.md).
 
+YAFC 0.1.0-beta.10 is the Final Beta; install and use it at your own risk. A working beta.9
+install does not need reinstalling. Before installing, remove other fullscreen camera mods and
+third-party app stores with their documented uninstallers, then restart SYNC. They have shown
+install conflicts. Stop if clean removal cannot be verified; do not force removal or manually
+delete their files.
+
 ## Build
 
 ```
@@ -55,9 +61,10 @@ Create **exactly one** marker at the stick root. The dispatcher refuses if it fi
 On one 2020 Explorer ST with the 10-inch portrait screen, the packaged installer was run:
 install, uninstall and reinstall all completed, and the owner saw the front and rear views, the
 view selector, Zoomed View, the Hero icon and the "Please wait" cover work after the install.
-That is **verified on one radio**. Still **UNPROVEN**: every other vehicle and firmware, the
-loader probe on a unit, `RUN-YAFC-RECOVER`, the DISABLE kill switch live, rehearsal on a radio,
-and the QNX items below. Host mocks do not establish that any of it works on a unit.
+That is **verified on one radio**. Testers later reported a beta.9 install after removing a
+third-party app store and a successful install on SYNC build 26057. These reports do not establish
+broad compatibility or verify beta.10 on a radio. `RUN-YAFC-RECOVER`, the DISABLE kill switch
+live, rehearsal on a radio, and the QNX items below remain **UNPROVEN**.
 
 **UNPROVEN:** the following QNX behaviours on a radio:
 - the `DL_DEBUG=libs` loader trace format used by the probe;
@@ -172,5 +179,5 @@ wrong, use `/fs/rwdata/yafc/DISABLE` and restart as described in [RECOVERY.md](R
 `install` applies the fragments to copies of the unit's own four stock files and publishes the
 image. `rehearse` builds the image without publishing. To undo only the HMI, arm
 `RUN-YAFC-REMOVE-HMI`; `RUN-YAFC-REMOVE` removes both the library and the HMI. The public
-installer and its USB image path are **UNPROVEN on a radio**. See [HMI-PATCH.md](HMI-PATCH.md)
+installer's beta.10 USB image path is **UNPROVEN on a radio**. See [HMI-PATCH.md](HMI-PATCH.md)
 and [RECOVERY.md](RECOVERY.md).

@@ -1,8 +1,8 @@
 # Troubleshooting
 
-Start here when an install or uninstall did not do what you expected. YAFC is an unofficial hobby
-project with no warranty and no support promise; this page is a guide, not a service. Read
-[DISCLAIMER.md](DISCLAIMER.md) and [SAFETY.md](SAFETY.md) first.
+Start here when an install or uninstall did not do what you expected. YAFC is an unofficial beta
+provided AS IS, without warranty express or implied, and no support is provided. Install and use it
+at your own risk. Read [DISCLAIMER.md](DISCLAIMER.md) and [SAFETY.md](SAFETY.md) first.
 
 ## What you should see after plugging the stick in
 
@@ -14,7 +14,7 @@ about 25 seconds. Do not pull the drive before a message appears or two minutes 
 |---|---|---|
 | `YAFC installed. Restart SYNC (hold Power and Seek-Right) to finish.` | The install finished and its own checks passed. | Hold Power + Seek-Right about 10 seconds. Check the camera while parked. |
 | `YAFC removed. Restart SYNC (hold Power and Seek-Right) to finish.` | The uninstall finished. The unit's own library is back and the overlay is gone. | Restart SYNC the same way. |
-| `YAFC install failed. See yafc-install/install.log on the USB stick.` (or `remove`, `rehearse`, ...) | The request stopped. Most failures leave the unit untouched. | Do not plug the stick in again. Read the logs below, then open an issue. |
+| `YAFC install failed. See yafc-install/install.log on the USB stick.` (or `remove`, `rehearse`, ...) | The request stopped. Most failures leave the unit untouched. | Do not plug the stick in again. Read the logs below. |
 | `YAFC: no install or uninstall marker is armed on this USB stick, so nothing was changed.` | The stick was recognised but had nothing to do. The install marker is used up after a success. | Nothing is wrong. To install again, copy a fresh install zip onto the drive. |
 | `YAFC: an earlier request on this stick did not finish. Nothing was changed.` | The dispatcher already renamed the marker to `RUN-YAFC-*.running` before an earlier run stopped, so no marker is armed now. The request folder is kept as evidence. | Keep `yafc-install/`, restart SYNC to restore the boot layering, then use a fresh copy of the zip on a clean drive. |
 | `YAFC refused: more than one marker is on this stick.` | Two `RUN-YAFC-*` files were present. | Delete all but one. Nothing was changed. |
@@ -53,8 +53,8 @@ the radio's hashing tool.
 The installer refuses, and changes nothing, unless `/fs/mp` is exactly one `/dev/hdNtM` partition
 (any partition number) with only read-only `/fs/images/overlay*.img` layers on it, plus at most
 the unit's own `station_logos.img` mounted read-only below it. Anything else is refused on
-purpose. The log includes the mounts at and below `/fs/mp`; attach the request folder so we can
-see the unexpected entry. Beta.4 and earlier assumed partition 178 and no logo mount.
+purpose. The log includes the mounts at and below `/fs/mp`. Beta.4 and earlier assumed partition
+178 and no logo mount.
 
 ## "unowned preserved library or HMI image"
 
@@ -67,6 +67,11 @@ for the next authorized attempt.
 
 ## What to try, and what not to
 
+Other fullscreen camera mods and third-party app stores have shown install conflicts. Before
+installing YAFC, remove them using their documented uninstallers, restart SYNC, and verify clean
+removal. Stop if you cannot verify it; do not force removal or manually delete their files.
+A working beta.9 install does not need reinstalling.
+
 - **Do not plug the stick in again and again.** A failed request keeps its `.running` marker, so
   later insertions do nothing. See [EASY-INSTALL.md](EASY-INSTALL.md) for the one-shot rule.
 - **After a failure,** read `install.log`. If it says the slot library may have been written,
@@ -78,7 +83,8 @@ for the next authorized attempt.
 
 ## Report a problem
 
-Open an issue at <https://github.com/patubergods/yafc/issues/new/choose> and pick **Bug report**.
+No support is provided. The issue tracker is for bug reports only; no reply or fix is promised.
+To report a bug, open <https://github.com/patubergods/yafc/issues/new/choose> and pick **Bug report**.
 Attach the whole `yafc-install` folder from the USB stick, zipped. Say:
 
 - which zip you used (install or uninstall) and its version;
@@ -93,6 +99,6 @@ Before you attach anything, skim the files. The installer logs hold file names, 
 lists and no personal data that we know of, but you are the one sharing them. Do **not** post
 photos or screenshots that show your VIN, licence plate, phone, or Wi-Fi details.
 
-No email address is published for this project. Use the issue form. If a report must stay
-private because it describes a security problem, use GitHub's **Report a vulnerability** option
-on the repository's Security tab, described in [../SECURITY.md](../SECURITY.md).
+No email address is published for this project. If a report must stay private because it describes
+a security problem, use GitHub's **Report a vulnerability** option on the repository's Security
+tab, described in [../SECURITY.md](../SECURITY.md).

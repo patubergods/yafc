@@ -60,12 +60,13 @@ host test only; never publish a build made that way.
 
    The two excluded files are the scan itself: they have to spell the pattern out.
 
-3. `START-HERE.txt` in each zip opens with the WARNING block and says that the design ran on one
-   2020 Explorer ST with install, uninstall and reinstall once, that other vehicles are unproven,
-   and that the reader should expect an on-screen message within about two minutes. It lists the
-   logs in `yafc-install/` (`DONE`, `FAILED`, `install.log`, `request-<ID>/`, `seen.log`) and
-   links the issue page <https://github.com/patubergods/yafc/issues/new/choose>.
-   `tools/test-make-release.sh` checks the wording; read one anyway.
+3. `START-HERE.txt` in each zip opens with the unofficial beta, AS IS, risk, warranty and no-support
+   warning. Before the steps, it states the install-only prerequisite: remove other fullscreen camera
+   mods and third-party app stores with their documented uninstallers, restart SYNC, and stop if clean
+   removal cannot be verified. It forbids forced or manual deletion. It describes the limited
+   development-vehicle history, the two-minute message, logs
+   in `yafc-install/`, recovery guidance and the bug-report-only issue page. The packaging test checks
+   this wording in both variants; read both as well.
 4. The hashes are reviewed, not just generated: `cat dist/SHA256SUMS`, then build again and
    compare the file.
 5. `git status` shows source changes only. No zip, no `dist/`, no built binary.
@@ -73,26 +74,29 @@ host test only; never publish a build made that way.
    build.
 
 Tags are named `v<major>.<minor>.<patch>-beta.<n>`; the version string in the zip names is the
-same without the leading `v`, for example tag `v0.1.0-beta.3` with
-`YAFC-0.1.0-beta.3-install.zip`.
+same without the leading `v`, for example tag `v0.1.0-beta.10` with
+`YAFC-0.1.0-beta.10-install.zip`.
 
 ## Publish
 
 Attach the zips to a release. Do not commit them.
 
 ```
-gh release create v0.1.0-beta.3 \
-  dist/YAFC-0.1.0-beta.3-install.zip \
-  dist/YAFC-0.1.0-beta.3-uninstall.zip \
+gh release create v0.1.0-beta.10 \
+  dist/YAFC-0.1.0-beta.10-install.zip \
+  dist/YAFC-0.1.0-beta.10-uninstall.zip \
   dist/SHA256SUMS \
-  --title "YAFC 0.1.0-beta.3" \
+  --title "YAFC 0.1.0-beta.10 — Final Beta" \
   --prerelease \
-  --notes "Unofficial hobby project. Install, uninstall and reinstall ran once on one 2020 Explorer ST; every other vehicle is unproven. Read docs/DISCLAIMER.md."
+  --notes-file release-notes.txt
 ```
 
-The tag and the version in the file names must match. On a private repository the release is
-visible only to people who already have access to it, which is the point: the zips are reviewed
-before anyone outside the repository sees them.
+The tag and the version in the file names must match. Write release notes before publishing:
+identify the unofficial beta as AS IS, with no warranty, express or implied, at the user's own
+risk and with no support. Any issue tracker is for bug reports only. Include the install-only
+conflict prerequisite above, and say a working beta.9 does not need reinstalling.
 
-**UNPROVEN:** the zips built by this script on any radio but the one 2020 Explorer ST. Say so in
-the release notes.
+Distinguish the development-vehicle history from tester reports: beta.9 installed after one
+third-party store was removed, and another tester reported a successful install on SYNC build
+26057. These are reports, not controlled verification or broad compatibility evidence. Do not
+claim they prove the exact beta.10 zips ran on a radio. Link the disclaimer and installation guide.

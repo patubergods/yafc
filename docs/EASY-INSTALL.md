@@ -10,14 +10,15 @@
 This page is the short version: download a file, put it on a USB drive, plug it in. You do not
 need a build, a terminal or a laptop that can talk to the car.
 
-**Read this before you start.** YAFC is an unfinished community project. The design was developed
-and tested on the developer's **2020 Ford Explorer ST** with the 10-inch portrait screen. On that
-one radio the packaged installer was run: install, uninstall and reinstall all completed, and the
-owner saw every front and rear view, the view selector, Zoomed View, the Hero icon and the
-"Please wait" cover behave correctly. That is **verified on one radio**. It is still one vehicle,
-one radio and one firmware: every other vehicle is **UNPROVEN**. The rear camera is
-safety-critical: a failure can obscure or interrupt it. Install only while parked and at your own
-risk. Keep the uninstall zip handy.
+**Read this before you start.** YAFC 0.1.0-beta.10 is the unfinished Final Beta. The design was
+developed and tested on the developer's **2020 Ford Explorer ST** with the 10-inch portrait screen.
+On that radio the packaged installer completed install, uninstall and reinstall, and the owner saw
+the views and controls work. Testers later reported a beta.9 install after removing a third-party
+app store and a successful install on SYNC build 26057. These reports do not establish broad
+compatibility or verify beta.10 on a radio. The rear camera is safety-critical: a failure can
+obscure or interrupt it. Install only while parked and at your own risk. Keep the uninstall zip handy.
+
+If beta.9 is working, you do not need to reinstall.
 
 ## Before you begin
 
@@ -26,6 +27,9 @@ Check every line. If one is missing, stop.
 - **A Ford SYNC 3 radio with the FMods jailbreak, USB installer and FMods Tools already set up**
   ([fmods.net](https://www.fmods.net/)). YAFC does not install any of them. The FMods USB hook
   starts YAFC when you plug in the drive. No fullscreen CarPlay or Android Auto mod is required.
+- **Remove other fullscreen camera mods and third-party app stores before installing YAFC.**
+  They have shown install conflicts. Use their documented uninstallers, restart SYNC, and verify
+  clean removal. If you cannot verify it, stop. Do not force removal or manually delete files.
 - **A USB flash drive with an MBR partition table, formatted exFAT or FAT32.** SYNC refuses a
   drive whose partition table is GPT, with its own "USB not supported" message, before YAFC runs.
   On Windows, `Get-Disk` shows the style: it must read `MBR`. A `GPT` drive has to be
@@ -146,19 +150,18 @@ camera popup draws around it. Do not rely on it while maneuvering.
 **What USB drive and format?** Use the same type of drive and format that already work with
 FMods (see "Before you begin"). YAFC has no format of its own.
 
-**Is it tested?** The packaged installer was run on one 2020 Explorer ST: install, uninstall and
-reinstall all completed, and the owner saw the views, the view selector, Zoomed View, the Hero icon
-and the "Please wait" cover work. That is **verified on one radio**. Every other vehicle and
-firmware is **UNPROVEN**. See [TESTING.md](TESTING.md) for the host checks and what remains
-unproven.
+**Is it tested?** The packaged installer completed install, uninstall and reinstall on one
+2020 Explorer ST. Testers later reported a beta.9 install after removing a third-party app store
+and a successful install on SYNC build 26057. These reports are not controlled compatibility
+verification and do not verify beta.10 on a radio. See [STATUS.md](STATUS.md) for evidence limits.
 
 **Where do the logs go?** Into the folder `yafc-install/` on the USB drive: `DONE`, `FAILED`,
-`install.log`, `request-<ID>/` and `seen.log`. YAFC does not upload logs or collect telemetry. If
-you ask for help, share that folder yourself and say which zip you used.
+`install.log`, `request-<ID>/` and `seen.log`. YAFC does not upload logs or collect telemetry.
 
-## Getting help
+## Bug reports
 
-Open an issue at <https://github.com/patubergods/yafc/issues/new/choose> and attach the whole
+No support is provided. The issue tracker is for bug reports only; no reply or fix is promised.
+To report a bug, open <https://github.com/patubergods/yafc/issues/new/choose> and attach the whole
 `yafc-install` folder zipped, plus which zip and version you used and the vehicle and radio. Skim
 the logs before attaching: they hold hashes, file names and mount lists, and no known personal
 data, but check that no photo or note of yours shows a VIN or other personal detail. For what is

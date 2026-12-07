@@ -6,7 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        YAFC is an unofficial hobby project with no warranty and no support promise. Read
+        YAFC is an unofficial beta provided AS IS, without warranty, express or implied.
+        Install and use it at your own risk. No support is provided; issues are for bug reports only. Read
         [TROUBLESHOOTING.md](https://github.com/patubergods/yafc/blob/main/docs/TROUBLESHOOTING.md)
         first. **Do not post your VIN, licence plate, phone or Wi-Fi details** in the text or in any
         photo.
@@ -66,5 +67,5 @@ body:
         - label: I have not plugged the failed stick in again and again.
         - label: There is no VIN, plate, phone or Wi-Fi detail in this report or its attachments.
           required: true
-        - label: I understand this is a hobby project with no warranty and no support promise.
+        - label: I understand this beta has no warranty and no support is provided.
           required: true

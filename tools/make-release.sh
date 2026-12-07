@@ -66,12 +66,18 @@ The installer refuses if it cannot verify ownership or the restored source."
       ;;
   esac
   cat <<EOF
-WARNING: unofficial free hobby project, use at your own risk. No warranty, express or
-implied. No support. It may brick the unit or show a wrong or missing camera picture.
+WARNING: unofficial beta, provided AS IS, without warranty, express or implied.
+Install and use at your own risk. No support is provided. It may brick the unit or
+show a wrong or missing camera picture.
 We are not responsible for accidents, damage, injury or a voided warranty. Off-road,
 parked, closed-course use only; never rely on it to decide whether it is safe to move.
 If you do not agree, do not use it. See https://github.com/patubergods/yafc/blob/main/docs/DISCLAIMER.md.
 YAFC for SYNC 3. Developed on a 2020 Explorer ST, where install, uninstall and reinstall ran once; other vehicles are unproven.
+
+BEFORE INSTALLING YAFC (not required to uninstall YAFC)
+Other fullscreen camera mods and third-party app stores have shown install conflicts.
+Remove them BEFORE installing YAFC using their documented uninstallers, then restart SYNC.
+Stop if you cannot verify clean removal. Do not force removal or manually delete files.
 
 WHAT THIS STICK DOES
 $what
@@ -97,7 +103,7 @@ If $MARK.running remains or the result is unclear, preserve the stick and logs.
 Do not retry. Recovery: https://github.com/patubergods/yafc/blob/main/docs/RECOVERY.md.
 UNDO: $undo
 
-PROBLEMS: open an issue at https://github.com/patubergods/yafc/issues/new/choose and attach the
+BUG REPORTS ONLY: open an issue at https://github.com/patubergods/yafc/issues/new/choose and attach the
 whole yafc-install folder as a zip. Do not post photos that show your VIN or other personal data.
 EOF
 }

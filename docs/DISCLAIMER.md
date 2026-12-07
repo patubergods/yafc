@@ -1,6 +1,6 @@
 # Disclaimer: read this before you use YAFC
 
-**YAFC is an unofficial, free, hobby project. You use it entirely at your own risk.**
+**YAFC is an unofficial, free, beta hobby project. Install and use it entirely at your own risk.**
 
 ## What you are doing
 
@@ -47,23 +47,28 @@ where you are. Some places restrict changes to vehicle safety equipment.
 
 ## No support
 
-YAFC is free and is made in spare time. **Do not expect support, bug fixes, answers, updates or a
-reply.** Issues and pull requests are welcome but there is no promise that anyone will read or act
-on them, or that any problem will ever be fixed. Features can change or disappear without notice.
+YAFC is free and is made in spare time. **No support is provided.** Do not expect bug fixes,
+answers, updates or a reply. The issue tracker is for bug reports only, not support, and there is
+no promise that anyone will read or act on a report. Features can change or disappear without notice.
 
 ## Not tested on every vehicle
 
-The design has been used only on the developer's 2020 Explorer ST, with private tooling. That is
-one vehicle, one radio and one firmware. On that radio the packaged installer was run: install,
-uninstall and reinstall all completed. Every other vehicle and firmware is **UNPROVEN**.
-See [STATUS.md](STATUS.md) for what is proven and what is not. Other units, firmware versions and
-models can behave differently, and a wrong match can break things. Keep your own backups and
+The design was developed on the developer's 2020 Explorer ST. On that radio the packaged installer
+was run: install, uninstall and reinstall all completed. Testers later reported a beta.9 install
+after removing a third-party app store and a successful install on SYNC build 26057. These reports
+are not controlled compatibility verification and do not establish beta.10 radio results.
+Other units, firmware versions and models can behave differently, and a wrong match can break things.
+See [STATUS.md](STATUS.md) for the evidence and its limits. Keep your own backups and
 know your way back **before** you start ([RECOVERY.md](RECOVERY.md)).
 
 ## Third-party software
 
 YAFC needs a base jailbreak and other software that other people wrote. They are not part of YAFC,
 we do not control them, and nothing here makes us responsible for them.
+
+Other fullscreen camera mods and third-party app stores have shown install conflicts. Before
+installing YAFC, remove them using their documented uninstallers and restart SYNC. Stop if clean
+removal cannot be verified. Do not force removal or manually delete their files.
 
 ## If you do not agree
 

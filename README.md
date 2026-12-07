@@ -4,14 +4,16 @@ A fullscreen camera presentation for Ford SYNC 3 (QNX, ARMv7) that runs **inside
 camera process** instead of replacing it. On the developer's 2020 Explorer ST, fullscreen rear
 video appeared early, before SYNC finished starting. The 360 view, parking sensors and
 view-selection buttons appeared later as the interface loaded. On that vehicle the packaged
-installer has been run on one radio (install, uninstall and reinstall); behavior on other
-vehicles is unproven.
+installer has been run on one radio (install, uninstall and reinstall). Later tester reports
+include a beta.9 install after a third-party app store was removed, and a successful install on
+SYNC build 26057. These reports do not establish broad compatibility or verify beta.10 on a radio.
 
-> **WARNING: use at your own risk.** YAFC is an unofficial, free hobby project with **no warranty,
-> no support and no liability**. It modifies your vehicle's SYNC 3 unit and its camera system, and
-> it can fail, "brick" the unit, or show a wrong or missing camera picture. It is for **off-road,
-> parked or closed-course experimentation only, not for public roads.** Never rely on it to decide
-> whether it is safe to move. Read the full [DISCLAIMER](docs/DISCLAIMER.md) first. If you do
+> **WARNING: install and use at your own risk.** YAFC is an unofficial hobby project provided
+> **AS IS, without warranty of any kind, express or implied. No support is provided.**
+> It modifies your vehicle's SYNC 3 unit and camera system. It can fail, “brick” the unit, or
+> show a wrong or missing camera picture. It is for **off-road, parked or closed-course
+> experimentation only, not for public roads.** Never rely on it to decide whether it is safe
+> to move. Read the full [disclaimer](docs/DISCLAIMER.md) first. If you do
 > not agree, do not use it.
 
 **The rear camera is safety-critical.** A failure can obscure or interrupt it. Read
@@ -19,6 +21,14 @@ vehicles is unproven.
 
 **Just want to install it?** The install and uninstall downloads and instructions are in
 [EASY-INSTALL.md](docs/EASY-INSTALL.md). The rest of this page is the detail.
+
+**YAFC 0.1.0-beta.10 — Final Beta** is suitable for broader testing, not a stable release or a
+compatibility guarantee. Major issues may be fixed, but no updates are promised. A working
+beta.9 install does not need reinstalling.
+
+**Before installing:** Other fullscreen camera mods and third-party app stores have caused
+install conflicts. Remove them using their documented uninstallers, then restart SYNC. Stop
+if you cannot verify clean removal; do not force removal or manually delete their files.
 
 ## What it does, in one paragraph
 
@@ -50,17 +60,17 @@ unit: nothing Ford ships is redistributed here. See
 Full details, including the exact write order and what each receipt means:
 [INSTALL.md](docs/INSTALL.md).
 
-## Getting help
+## Troubleshooting and bug reports
 
 Expect a success, failure or "no marker armed" message on the radio screen within about two
 minutes of plugging the stick in. If the install fails, **do not plug the stick in again**; read
 `yafc-install/install.log` on the stick. Every log is in the `yafc-install/` folder at the stick
 root; [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) says what each file holds.
 
-To report a problem, open a
-[bug report](https://github.com/patubergods/yafc/issues/new/choose) and attach the whole
-`yafc-install` folder, zipped. Do not post your VIN or other personal data. A security problem
-can be reported privately through the repository's Security tab (see [SECURITY.md](SECURITY.md)).
+The [issue tracker](https://github.com/patubergods/yafc/issues/new/choose) is for bug reports
+only, not support; no reply or fix is promised. If reporting a bug, attach the whole
+`yafc-install` folder, zipped. Check it first and do not post your VIN or other personal data.
+A security problem can be reported privately through the repository's Security tab (see [SECURITY.md](SECURITY.md)).
 No email address is published.
 
 ## Undo
@@ -99,6 +109,7 @@ No email address is published.
 Every claim in this repository is one of:
 
 - **verified on one radio** — observed on one unit. Not a support claim.
+- **tester-reported** — reported by a tester, not controlled compatibility verification.
 - **host-verified** — checked on a host, not on a radio.
 - **UNPROVEN** — no adequate evidence yet.
 
