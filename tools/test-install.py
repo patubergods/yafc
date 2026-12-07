@@ -321,6 +321,29 @@ done
 exec /bin/rm "$@"
 '''
 FAKE_POPUP = '#!/bin/sh\ncat "$2" >> "$FAKE/popups"\n'
+FAKE_SCREEN = r'''#!/usr/bin/env python3
+import os
+from pathlib import Path
+
+status = Path(os.environ["YAFC_SCREEN_STATUS"])
+watch = Path(os.environ["YAFC_SCREEN_TEST_USB"])
+fake = Path(os.environ["FAKE"])
+usb = Path(os.environ["FAKE_USB"])
+os.mkfifo(status)
+with os.fdopen(os.open(status, os.O_RDWR), "r") as fifo:
+    while True:
+        line = fifo.readline().strip()
+        with (fake / "screen.log").open("a") as log:
+            log.write(line + "\n")
+        if line == "REBOOT":
+            receipts = list((usb / "yafc-install").glob("request-*/DONE"))
+            with (fake / "screen.log").open("a") as log:
+                log.write("receipt=" + str(len(receipts) == 1) + "\n")
+        action = os.environ.get("FAKE_SCREEN_ACTION")
+        if ((action == "remove" and line.startswith("YAFC complete.")) or
+                (action == "early" and line == "PROGRESS 10")) and watch.is_dir():
+            watch.rmdir()
+'''
 # A layer named in FAKE_SCRIPT_LAYER provides its own recovery scripts while mounted.
 FAKE_CKSUM = r'''#!/bin/sh
 case "${1-}" in
@@ -502,6 +525,10 @@ class Rig:
         e["FAKE"] = self.fake.as_posix()
         e["SLOT_MP"] = self.mp.as_posix()
         e["YAFC_POPUP_TEXT"] = (self.fake / "popup.txt").as_posix()
+        e["YAFC_SCREEN_CMD"] = env.get("YAFC_SCREEN_CMD", (self.fake / "missing-instutility").as_posix())
+        for name in ("YAFC_SCREEN_STATUS", "YAFC_SCREEN_TEST_USB"):
+            if name not in env:
+                e.pop(name, None)
         e["PATH"] = f"{self.fake}:{os.environ['PATH']}"
         (self.fake / "worker.pid").unlink(missing_ok=True)
         (self.fake / "killed").unlink(missing_ok=True)
@@ -512,6 +539,20 @@ class Rig:
         (self.fake / "worker.pid").write_text(str(proc.pid))
         out, err = proc.communicate(timeout=90)
         return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
+    def screen_env(self, action="remove"):
+        screen = self.fake / "instutility"
+        screen.write_text(FAKE_SCREEN)
+        screen.chmod(screen.stat().st_mode | stat.S_IEXEC)
+        watch = self.fake / "observed-usb"
+        watch.mkdir()
+        return {"YAFC_SCREEN_CMD": str(screen), "YAFC_SCREEN_STATUS": str(self.fake / "status"),
+                "YAFC_SCREEN_TEST_USB": str(watch), "FAKE_SCREEN_ACTION": action,
+                "FAKE_USB": str(self.usb)}
+
+    def screen_log(self):
+        p = self.fake / "screen.log"
+        return p.read_text() if p.exists() else ""
+
 
     def ops(self):
         return (self.fake / "ops").read_text().splitlines() if (self.fake / "ops").exists() else []
@@ -603,6 +644,76 @@ def main() -> int:
     with TemporaryDirectory() as t:
         g = Rig(Path(t))
         config = g.ydata / "camera.conf"
+        # The consumer reads the actual FIFO protocol and observes the receipt at REBOOT.
+        g.reset()
+        screen = g.screen_env()
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(**screen)
+        check("screen: verified install sends REBOOT after receipt",
+              r.returncode == 0 and g.done() and "DEV YAFC" in g.screen_log()
+              and "PROGRESS 100" in g.screen_log()
+              and "REBOOT\nreceipt=True\n" in g.screen_log()
+              and not (g.fake / "status").exists()
+              and not (g.fake / "status.yafc-lock").exists()
+              and not g.popups(), g)
+        g.reset(live=YAFC, preserved=VENDOR, images=(IMG,), owned=True)
+        screen = g.screen_env()
+        g.arm("RUN-YAFC-REMOVE")
+        r = g.dispatch(**screen)
+        check("screen: verified removal also reboots only after receipt",
+              r.returncode == 0 and g.done() and "REBOOT\nreceipt=True\n" in g.screen_log(), g)
+
+        g.reset()
+        screen = g.screen_env()
+        g.arm("RUN-YAFC-DISABLE")
+        r = g.dispatch(**screen)
+        check("screen: non-install/remove modes never start the utility",
+              r.returncode == 0 and g.done() and not g.screen_log()
+              and "YAFC disabled" in g.popups(), g)
+
+
+        g.reset(probe="fail")
+        screen = g.screen_env()
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(**screen)
+        check("screen: failed transaction never reboots and uses popup",
+              r.returncode != 0 and g.failed() and "REBOOT" not in g.screen_log()
+              and "failed" in g.popups() and not (g.fake / "status").exists(), g)
+
+        g.reset()
+        screen = g.screen_env("early")
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(**screen)
+        check("screen: removal before receipt never reboots",
+              r.returncode == 0 and g.done() and "REBOOT" not in g.screen_log()
+              and "Restart SYNC" in g.popups(), g)
+
+        g.reset()
+        screen = g.screen_env("stay")
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(**screen)
+        check("screen: USB wait is bounded and falls back without reboot",
+              r.returncode == 0 and g.done() and "REBOOT" not in g.screen_log()
+              and "Restart SYNC" in g.popups() and not (g.fake / "status").exists(), g)
+
+        g.reset()
+        screen = g.screen_env()
+        Path(screen["YAFC_SCREEN_CMD"]).unlink()
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(**screen)
+        check("screen: missing utility keeps manual restart popup",
+              r.returncode == 0 and g.done() and "Restart SYNC" in g.popups()
+              and not g.screen_log(), g)
+
+        g.reset()
+        screen = g.screen_env()
+        (g.fake / "status").write_text("foreign")
+        g.arm("RUN-YAFC-INSTALL")
+        r = g.dispatch(**screen)
+        check("screen: foreign status is untouched",
+              r.returncode == 0 and g.done() and (g.fake / "status").read_text() == "foreign"
+              and not g.screen_log() and "Restart SYNC" in g.popups(), g)
+
 
         # 1. no marker: nothing at all happens
         g.reset()

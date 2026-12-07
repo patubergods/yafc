@@ -70,9 +70,16 @@ Each line names the request ID, the mode and the stage it was written at.
 
 ## On-screen notices
 
-Both the dispatcher and the worker show a message on the radio through the `utserviceutility`
+The dispatcher and the worker can show a message on the radio through the `utserviceutility`
 popup, best effort and bounded to 5 seconds; it never changes the outcome. The text file is
 `/fs/tmpfs/yafc-popup.txt` (`YAFC_POPUP_TEXT` overrides it for tests).
+
+For an admitted normal install or remove, an optional FMods `instutility` screen may show
+progress using `/fs/tmpfs/status`. Only verified success with the per-request receipt persisted
+and flushed can reach the remove-USB prompt and `REBOOT`, after observation that the actual USB
+root was removed. Failure, interruption, timeout, unavailable USB observation and other modes
+never request automatic restart. If the screen cannot take over, the existing popup and manual
+restart remain the fallback. This screen and automatic restart are **UNPROVEN** on a radio.
 
 - Success: "YAFC installed. Restart SYNC (hold Power and Seek-Right) to finish." There are
   removed, rehearsal, recover and disabled variants.

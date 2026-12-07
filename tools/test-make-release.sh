@@ -193,7 +193,7 @@ for variant, entries in names.items():
     else:
         good("%s START-HERE.txt opens with the WARNING block" % variant)
     phrases = ("2020 Explorer ST", "other vehicles are unproven", "FMods",
-               "about two minutes", "yafc-install/", "seen.log", "issues/new/choose",
+               "two minutes", "yafc-install/", "seen.log", "issues/new/choose",
                "parked", "at your own risk", "AS IS", "warranty, express or implied",
                "No support is provided", "BUG REPORTS ONLY", DOCS + "DISCLAIMER.md",
                DOCS + "RECOVERY.md", "request ID", "Do not retry.",
@@ -201,7 +201,13 @@ for variant, entries in names.items():
                "fullscreen camera mods and third-party app stores",
                "documented uninstallers, then restart SYNC",
                "Stop if you cannot verify clean removal",
-               "Do not force removal or manually delete files")
+               "Do not force removal or manually delete files",
+               "Optional FMods progress", "Leave the drive connected while work is in progress",
+               "Do not assume work finished merely because two minutes passed",
+               "if prompted, remove the USB", "restart automatically after the pull",
+               "use the success popup and restart manually",
+               "Failure never triggers an automatic restart",
+               "Progress and automatic restart are unproven on a radio")
     if variant == "install":
         phrases += ("fullscreen rear video appeared early", "The 360 view",
                     "parking sensors and view-selection buttons appeared later")

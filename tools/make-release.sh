@@ -89,9 +89,12 @@ Install only while parked.
 STEPS
 1. Back up the USB drive. Unzip to the root of a drive that already works with the USB hook.
 2. Park with the brake held, turn the ignition on, wait for SYNC, then plug it in. Leave it alone.
-3. Within about two minutes the radio should show a message: success, failure, or "no marker armed".
-   Do not pull the drive before a message appears or two minutes pass.
-4. After a success message, restart SYNC: hold Power + Seek-Right about 10 seconds.
+3. Optional FMods progress may appear. Leave the drive connected while work is in progress.
+   Do not assume work finished merely because two minutes passed.
+4. On success, if prompted, remove the USB; SYNC can restart automatically after the pull.
+   If the screen is unavailable, use the success popup and restart manually: hold Power +
+   Seek-Right about 10 seconds. Failure never triggers an automatic restart.
+   Progress and automatic restart are unproven on a radio.
 
 LOGS, on this USB drive in the folder yafc-install/:
   DONE         the success receipt.   FAILED   the failure receipt and the reason.

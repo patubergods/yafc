@@ -197,11 +197,102 @@ receipt() {
   ( umask 077; set -C; printf '%s\n' "request=$REQUEST mode=$MODE stage=$PHASE $2" > "$OUT/$1" ) &&
     sync && cat "$OUT/$1" >> "$REPORT/$1" && sync
 }
-# --- on-screen notice --------------------------------------------------------
-# utserviceutility popup is the only display action this installer uses. It is
-# best-effort: a missing or stuck utility must never change the outcome, so the
-# call runs as a bounded child and its status is ignored. The owner should not
-# have to open the USB stick to learn what happened.
+# The optional FMods screen owns its FIFO only while this worker owns the lock.
+# A foreign or stale status path is never removed or written.
+SCREEN_CMD=${YAFC_SCREEN_CMD:-/fs/rwdata/dev/instutility}
+SCREEN_STATUS=${YAFC_SCREEN_STATUS:-/fs/tmpfs/status}
+SCREEN_LOCK=${SCREEN_STATUS}.yafc-lock
+SCREEN_PID=
+SCREEN_INODE=
+SCREEN_WATCH_PID=
+SCREEN_USB=$USB
+SCREEN_WAIT=120
+# Fixture overrides cannot drive the installed utility or its conventional FIFO.
+case "$USB" in
+  /fs/usb[0-9]*)
+    case "${USB#/fs/usb}" in *[!0-9]*) SCREEN_USB= ;; esac ;;
+  *)
+    SCREEN_USB=
+    if [ "$SCREEN_CMD" != /fs/rwdata/dev/instutility ] &&
+       [ "$SCREEN_STATUS" != /fs/tmpfs/status ] && [ -n "${YAFC_SCREEN_TEST_USB-}" ]; then
+      SCREEN_USB=$YAFC_SCREEN_TEST_USB
+      SCREEN_WAIT=3
+    fi ;;
+esac
+screen_stop() {
+  [ -z "$SCREEN_WATCH_PID" ] || { kill "$SCREEN_WATCH_PID" 2>/dev/null || :; wait "$SCREEN_WATCH_PID" 2>/dev/null || :; SCREEN_WATCH_PID=; }
+  [ -z "$SCREEN_PID" ] || { kill "$SCREEN_PID" 2>/dev/null || :; wait "$SCREEN_PID" 2>/dev/null || :; SCREEN_PID=; }
+  if [ -n "$SCREEN_INODE" ] && [ -p "$SCREEN_STATUS" ] && [ ! -L "$SCREEN_STATUS" ] &&
+     [ "$(ls -di "$SCREEN_STATUS" 2>/dev/null)" = "$SCREEN_INODE" ]; then
+    rm -f "$SCREEN_STATUS" 2>/dev/null || :
+  fi
+  if [ -n "$SCREEN_INODE" ]; then
+    rm -f "$SCREEN_LOCK/removed" 2>/dev/null || :
+    rmdir "$SCREEN_LOCK" 2>/dev/null || :
+  fi
+  SCREEN_INODE=
+}
+screen_send() {
+  [ -n "$SCREEN_PID" ] && kill -0 "$SCREEN_PID" 2>/dev/null &&
+    [ -p "$SCREEN_STATUS" ] && [ ! -L "$SCREEN_STATUS" ] &&
+    [ "$(ls -di "$SCREEN_STATUS" 2>/dev/null)" = "$SCREEN_INODE" ] || return 1
+  ( printf '%s\n' "$1" > "$SCREEN_STATUS" ) </dev/null >/dev/null 2>&1 &
+  screen_writer=$!
+  screen_i=0
+  while kill -0 "$screen_writer" 2>/dev/null && [ "$screen_i" -lt 3 ]; do
+    sleep 1
+    screen_i=$((screen_i + 1))
+  done
+  if kill -0 "$screen_writer" 2>/dev/null; then
+    kill "$screen_writer" 2>/dev/null || :
+    wait "$screen_writer" 2>/dev/null || :
+    return 1
+  fi
+  wait "$screen_writer" 2>/dev/null
+}
+screen_start() {
+  case "$MODE" in install|remove) ;; *) return ;; esac
+  [ -n "$SCREEN_USB" ] && directory "$SCREEN_USB" && [ -x "$SCREEN_CMD" ] || return
+  ( umask 077; mkdir "$SCREEN_LOCK" ) 2>/dev/null || return
+  if exists "$SCREEN_STATUS"; then rmdir "$SCREEN_LOCK" 2>/dev/null || :; return; fi
+  "$SCREEN_CMD" </dev/null >/dev/null 2>&1 &
+  SCREEN_PID=$!
+  screen_i=0
+  while [ "$screen_i" -lt 5 ] && kill -0 "$SCREEN_PID" 2>/dev/null && [ ! -p "$SCREEN_STATUS" ]; do
+    sleep 1
+    screen_i=$((screen_i + 1))
+  done
+  if [ ! -p "$SCREEN_STATUS" ] || [ -L "$SCREEN_STATUS" ] || ! kill -0 "$SCREEN_PID" 2>/dev/null; then
+    kill "$SCREEN_PID" 2>/dev/null || :
+    wait "$SCREEN_PID" 2>/dev/null || :
+    SCREEN_PID=
+    rmdir "$SCREEN_LOCK" 2>/dev/null || :
+    return
+  fi
+  SCREEN_INODE=$(ls -di "$SCREEN_STATUS" 2>/dev/null) || SCREEN_INODE=
+  [ -n "$SCREEN_INODE" ] || { screen_stop; rmdir "$SCREEN_LOCK" 2>/dev/null || :; return; }
+  ( while directory "$SCREEN_USB"; do sleep 1; done; : > "$SCREEN_LOCK/removed" ) </dev/null >/dev/null 2>&1 &
+  SCREEN_WATCH_PID=$!
+  screen_send "DEV YAFC camera installer" && screen_send "PROGRESS 10" &&
+    screen_send "Installing YAFC. Do not remove the USB drive." || screen_stop
+}
+screen_complete() {
+  [ -n "$SCREEN_PID" ] && directory "$SCREEN_USB" && [ ! -e "$SCREEN_LOCK/removed" ] || { screen_stop; return 1; }
+  screen_send "PROGRESS 100" &&
+    screen_send "YAFC complete. Remove the USB drive to restart SYNC." || { screen_stop; return 1; }
+  cd / || { screen_stop; return 1; }
+  screen_i=0
+  while directory "$SCREEN_USB" && [ "$screen_i" -lt "$SCREEN_WAIT" ] && kill -0 "$SCREEN_PID" 2>/dev/null; do
+    sleep 1
+    screen_i=$((screen_i + 1))
+  done
+  if ! directory "$SCREEN_USB" && kill -0 "$SCREEN_PID" 2>/dev/null; then
+    screen_send REBOOT && { sleep 3; screen_stop; return 0; }
+  fi
+  screen_stop
+  return 1
+}
+# Popup remains the fallback when the optional screen cannot take over.
 POPUP_TEXT=${YAFC_POPUP_TEXT:-/fs/tmpfs/yafc-popup.txt}
 popup() {  # popup MESSAGE
   printf '%s\n' "$1" > "$POPUP_TEXT" 2>/dev/null || return 0
@@ -226,6 +317,7 @@ popup_done() {
   esac
 }
 die() {
+  screen_stop
   diagnostics after || true
   say "FAIL: $1" || true
   receipt FAILED "$1" || true
@@ -238,9 +330,13 @@ ok() {
   # Consume the request before DONE: DONE never coexists with this .running marker.
   [ "$(cat "$MARKER")" = "$REQUEST" ] && rm "$MARKER" && sync ||
     die "operation verified; cannot consume this request durably"
+  if [ -n "$SCREEN_PID" ] && { ! directory "$SCREEN_USB" || [ -e "$SCREEN_LOCK/removed" ]; }; then
+    screen_stop
+  fi
   receipt DONE "operation verified" || die "operation verified; DONE receipt not confirmed"
-  popup_done || true
-  say "done"
+  say "done" || true
+  trap 'screen_stop; exit 5' HUP INT TERM
+  screen_complete || popup_done || true
   exit 0
 }
 case "$MODE" in install|rehearse|remove|remove-hmi|recover|disable) ;; *) die "unknown mode" 3 ;; esac
@@ -1069,6 +1165,7 @@ mkdir -p "$DATA" && directory "$DATA" && directory "$IMGDIR" || die "invalid sto
   die "installer lock exists or is inaccessible; a restart clears a stale lock" 3
 trap finish EXIT
 trap 'abort "installer interrupted at $PHASE" 5' HUP INT TERM
+screen_start || :
 detect_base
 say "preflight: storage and lock verified; base=${BASEDEV:-not found}" || true
 

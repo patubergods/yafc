@@ -60,18 +60,21 @@ Get the install and uninstall zip for the same version from
    `START-HERE.txt` and `RUN-YAFC-INSTALL`. Wait for copying to finish, then safely eject the
    drive before unplugging it.
 2. Park the car, switch the ignition on and wait for SYNC to finish starting.
-3. Plug the drive in and **leave it alone**. The radio does the work. Within about two minutes the
-   radio should show a message: success, failure, or that no marker is armed. Do not pull the
-   drive out before a message appears or two minutes pass.
-4. Then confirm `yafc-install/DONE` or `yafc-install/FAILED` on the stick. If it says `FAILED`,
-   read the log before trying again.
-5. Restart SYNC once: hold **Power + Seek-Right** for about 10 seconds. Check the camera while parked.
+3. Plug the drive in and **leave it alone** while work is in progress. An optional FMods screen
+   may show progress. Do not remove the drive until a remove-USB prompt or a terminal message.
+4. On a successful install, if the screen asks you to remove the USB drive, pull it; SYNC can
+   restart automatically after the pull. If the screen is unavailable, use the success popup
+   and restart SYNC manually: hold **Power + Seek-Right** for about 10 seconds. Failure never
+   triggers an automatic restart. If there is no terminal message, do not assume work finished
+   merely because two minutes passed.
+5. Confirm the matching `yafc-install/request-<ID>/DONE` or `FAILED` receipt on the stick.
+   If it says `FAILED`, read the log before trying again. Check the camera while parked.
 
 ## How to tell whether it worked
 
-First, the radio screen. Within about two minutes of plugging the drive in you should see one
-message: a success line, a failure line, or a line saying that no install or uninstall marker is
-armed on this stick. If no message appears at all, the logs on the stick still say what happened.
+The radio may show FMods progress followed by a remove-USB prompt on success, or a success or
+failure popup. If the optional screen cannot take over, use the popup and manual restart.
+The screen and automatic restart are **UNPROVEN** on a radio.
 
 Then look on the USB drive:
 
@@ -118,8 +121,9 @@ Seek-Right** for about 10 seconds — restores the boot layering.
 Repeat the install steps with `YAFC-<version>-uninstall.zip` on a clean drive, not over the
 install files. Look for `RUN-YAFC-REMOVE` instead of `RUN-YAFC-INSTALL`. The uninstall deletes
 the HMI overlay and, if the preserved copy of the car's own library exists, restores the
-library and removes that copy. Confirm `yafc-install/DONE`, then restart SYNC to reload the
-stock files. To remove only the overlay and keep the library, use `RUN-YAFC-REMOVE-HMI`. If a
+library and removes that copy. On success, follow the remove-USB prompt for automatic restart
+if available, or use the success popup and restart manually. Confirm the matching `DONE` receipt.
+To remove only the overlay and keep the library, use `RUN-YAFC-REMOVE-HMI`. If a
 remove was interrupted, use `RUN-YAFC-RECOVER` on a fresh stick to restore the journaled state.
 
 ## If the picture is wrong and you want it back now

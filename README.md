@@ -50,12 +50,14 @@ unit: nothing Ford ships is redistributed here. See
 3. On the stick, create **one** marker: `RUN-YAFC-REHEARSE` first. It rewrites the current slot
    bytes and checks an HMI image without publishing it or changing settings.
 4. Insert the stick. The jailbreak's USB hook runs `SyncMyMod/autoinstall.sh`, which renames the
-   marker and runs the installer. Within about two minutes the radio shows a message: success,
-   failure, or "no marker armed". The logs are on the stick in `yafc-install/` (`DONE`, `FAILED`,
-   `install.log`, `seen.log`).
+   marker and runs the installer. The radio may show optional FMods progress. Leave the drive
+   connected while work is in progress. The logs are on the stick in `yafc-install/` (`DONE`,
+   `FAILED`, `install.log`, `seen.log`).
 5. When rehearsal passes, `RUN-YAFC-INSTALL` writes and probes the library, then builds and
    publishes the HMI overlay from the unit's own stock files. If the probe fails, it puts the
-   original library back. Check the receipt, reboot, and inspect the camera while parked.
+   original library back. On success, if prompted, remove the USB; an available FMods
+   progress screen can restart SYNC after the pull. Otherwise use the success popup and restart
+   manually. Failures never trigger an automatic restart. Check the receipt and camera while parked.
 
 Full details, including the exact write order and what each receipt means:
 [INSTALL.md](docs/INSTALL.md).
@@ -79,7 +81,8 @@ No email address is published.
   restart SYNC so the library and popup stand down.
 - **Overlay only:** arm `RUN-YAFC-REMOVE-HMI`. It deletes the overlay and leaves the library alone.
 - **Complete:** arm `RUN-YAFC-REMOVE`. It deletes the overlay before restoring the unit's own
-  library if a preserved copy exists. Restart SYNC to reload the stock files.
+  library if a preserved copy exists. On success, follow the remove-USB prompt for automatic
+  restart if available; otherwise restart SYNC manually to reload the stock files.
 - **Recover from interruption:** arm `RUN-YAFC-RECOVER` on a fresh stick after an install or
   remove was interrupted. It restores the journaled previous state only when every file and
   record authenticates.

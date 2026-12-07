@@ -171,8 +171,12 @@ Another image sorting earlier in the boot `overlay*.img` list can shadow the YAF
 
 ## After the install
 
-Reboot once (Power + Seek-Right). Check the camera with the vehicle stationary. If the picture is
-wrong, use `/fs/rwdata/yafc/DISABLE` and restart as described in [RECOVERY.md](RECOVERY.md).
+After successful install, remove the USB when prompted for the optional automatic restart. If
+the progress screen is unavailable, use the success popup and reboot manually (Power +
+Seek-Right). Failure never triggers an automatic restart. Check the matching request receipt and
+the camera with the vehicle stationary. If the picture is wrong, use `/fs/rwdata/yafc/DISABLE`
+and restart as described in [RECOVERY.md](RECOVERY.md). The optional screen and automatic
+restart are **UNPROVEN** on a radio.
 
 ## The on-screen edits
 

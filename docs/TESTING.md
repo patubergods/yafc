@@ -15,6 +15,11 @@ repository does not paper over it.
 
 The installer suite also checks the retained diagnostic log for successful and refused requests.
 The release test checks the `YAFC-VERSION` label in both ZIPs.
+The optional FMods progress screen and automatic restart require radio verification. For normal
+install and uninstall, check that the remove prompt follows successful receipt persistence, and
+that restart follows removal of the actual USB drive. Check failure, interruption, unavailable
+screen, unavailable USB observation, timeout and non-install/remove modes do not auto restart;
+the popup and manual restart remain the fallback.
 
 Run them in WSL Ubuntu from the repository root. The installer suite needs `dash`, `openssl`,
 `tar`, Node.js and Python 3. If WSL has no `node`, the suite uses Windows `node.exe` on PATH.

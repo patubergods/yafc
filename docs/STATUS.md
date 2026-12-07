@@ -43,6 +43,7 @@ removal cannot be verified; do not force removal or manually delete their files.
 | View selectors, Zoomed View sync, "Please wait..." cover | **Verified on one radio** (2026-11-27): the owner saw every front and rear view, the view selector, Zoomed View and the "Please wait" cover work after the install; front crops were checked by eye only. **UNPROVEN** on any other firmware. |
 | `scale_quality` (Screen property 56) | **host-verified**: default 2 when the key is absent, 0 sends nothing, 1 is fastest; applied to the camera window and the second view, and the camera window gets Ford's default back when composition ends or `DISABLE` is set. Seeded `camera.conf` documents it. **UNPROVEN** on a radio. |
 | On-screen installer notices | **host-verified**: the dispatcher and the worker each write the popup text and call `utserviceutility`, bounded to 5 seconds, with success, failure, removed, rehearsal, recover, disabled and no-marker messages; a fake `utserviceutility` is used in the tests. **UNPROVEN** whether the text appears on radios other than the one. |
+| Optional FMods installer screen | Progress and automatic restart after a successful normal install or uninstall, persisted receipt and observed USB removal are **UNPROVEN** on a radio. The popup and manual restart remain the fallback; failures do not trigger automatic restart. |
 | Boot hook | **removed**. It was dropped when the design moved to the slot library; there is nothing to install at boot. |
 
 ## What is verified on one radio

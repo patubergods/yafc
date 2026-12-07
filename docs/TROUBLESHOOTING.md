@@ -6,9 +6,12 @@ at your own risk. Read [DISCLAIMER.md](DISCLAIMER.md) and [SAFETY.md](SAFETY.md)
 
 ## What you should see after plugging the stick in
 
-The radio shows a short on-screen message within about two minutes of plugging the stick in. On
-the one radio this has run on, an install took about 40 seconds to two minutes and an uninstall
-about 25 seconds. Do not pull the drive before a message appears or two minutes have passed.
+An optional FMods screen may show progress during a normal install or uninstall. Leave the drive
+connected while work is in progress. On success, if prompted, remove it; SYNC can restart
+after the pull. If the screen is unavailable, use the success popup and restart manually.
+Failure never triggers an automatic restart. A two-minute timeout does not establish completion.
+On the one radio previously tested, install took about 40 seconds to two minutes and uninstall
+about 25 seconds; the new progress and restart behavior is **UNPROVEN** on a radio.
 
 | Message on the radio screen | What it means | What to do |
 |---|---|---|
