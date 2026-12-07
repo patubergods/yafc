@@ -273,8 +273,23 @@ screen_start() {
   [ -n "$SCREEN_INODE" ] || { screen_stop; rmdir "$SCREEN_LOCK" 2>/dev/null || :; return; }
   ( while directory "$SCREEN_USB"; do sleep 1; done; : > "$SCREEN_LOCK/removed" ) </dev/null >/dev/null 2>&1 &
   SCREEN_WATCH_PID=$!
-  screen_send "DEV YAFC camera installer" && screen_send "PROGRESS 10" &&
-    screen_send "Installing YAFC. Do not remove the USB drive." || screen_stop
+  screen_version=unknown
+  if plain "$USB/YAFC-VERSION"; then
+    screen_version=$(awk 'NR == 1 && length($0) <= 80 && $0 ~ /^[A-Za-z0-9][A-Za-z0-9._+-]*$/ { value=$0 }
+      END { if (NR == 1 && value != "") print value; else print "unknown" }' "$USB/YAFC-VERSION") || screen_version=unknown
+  fi
+  screen_send "DEV Yet Another Fullscreen Camera v${screen_version} - Developed by patubergods" &&
+    screen_send "PROGRESS 10" &&
+    screen_send "Checking YAFC ${MODE} prerequisites. Do not remove the USB drive." || screen_stop
+}
+screen_progress() {
+  [ -n "$SCREEN_PID" ] || return 0
+  screen_send "PROGRESS $1" && screen_send "$2" || screen_stop
+  return 0
+}
+screen_error() {
+  [ -z "$SCREEN_PID" ] || screen_send "ERROR YAFC ${MODE} failed. See yafc-install/install.log on the USB stick." || :
+  screen_stop
 }
 screen_complete() {
   [ -n "$SCREEN_PID" ] && directory "$SCREEN_USB" && [ ! -e "$SCREEN_LOCK/removed" ] || { screen_stop; return 1; }
@@ -317,7 +332,7 @@ popup_done() {
   esac
 }
 die() {
-  screen_stop
+  screen_error
   diagnostics after || true
   say "FAIL: $1" || true
   receipt FAILED "$1" || true
@@ -1238,6 +1253,7 @@ scratch_owned=1
 mkdir "$SCRATCH/mnt" || abort "cannot create image inspection mountpoint" 10
 
 PHASE=overlay-check
+screen_progress 20 "Inspecting boot overlays."
 layer_inventory hashes || abort "cannot inventory boot overlays; nothing changed" 3
 LAYERS=$inventory
 printf '%s\n' "$LAYERS" | while IFS= read -r row; do
@@ -1258,6 +1274,7 @@ fi
 
 # --- mount reduction and build: still no slot, backup or image write -------------
 PHASE=mount-reduction
+screen_progress 30 "Preparing the mount stack."
 reduce_mounts "$MOUNTS0" || abort "$MOUNT_ERROR; no files written" 5
 unchanged_pair || abort "pair changed when exposing the base; no files written" 3
 
@@ -1266,6 +1283,7 @@ unchanged_pair || abort "pair changed when exposing the base; no files written" 
 # mounted fails with EBUSY on the radio, so this runs after the reduction, not
 # before it.
 PHASE=overlay-inspect
+screen_progress 40 "Checking for overlay conflicts."
 SHADOWED=
 if ! layer_inventory inspect; then
   [ -z "$SHADOWED" ] || abort "boot overlay $SHADOWED shadows a YAFC target path; no files written" 3
@@ -1285,6 +1303,7 @@ if [ "$MODE" = remove ] || [ "$MODE" = remove-hmi ]; then
 fi
 if [ "$MODE" = install ] || [ "$MODE" = rehearse ]; then
   PHASE=hmi-build
+  screen_progress 50 "Building and verifying the HMI image."
   do_hmi || exit "$RC"
 fi
 if [ "$MODE" = install ]; then
@@ -1294,6 +1313,7 @@ fi
 
 # --- transaction ---------------------------------------------------------------------
 PHASE=journal
+screen_progress 60 "Saving the previous state."
 if [ "$MODE" = install ] && [ "$before_owner" = - ] && [ "$before_old" = "$FACTORY" ]; then
   write_legacy_intent || abort "cannot persist authenticated legacy rename intent"
   base_write || abort "mount -uw failed before legacy rename"
@@ -1318,6 +1338,7 @@ case "$MODE" in
     prepare_change "$new_sha" "$FACTORY" "$build_sha" "$next_old2" ||
       abort "cannot persist the intended slot and image digests"
     PHASE=slot-write
+    screen_progress 70 "Installing and verifying the camera library."
     base_write || abort "mount -uw failed"
     old_source=$JOURNAL/old
     [ "$before_old" != - ] || old_source=$JOURNAL/slot
@@ -1347,6 +1368,7 @@ case "$MODE" in
   remove)
     prepare_change "$FACTORY" - - - || abort "cannot persist the intended stock state"
     PHASE=slot-remove
+    screen_progress 70 "Restoring the camera library."
     base_write && change_file "$SLOT" "$before_slot" "$next_slot" "$next_slot" "$JOURNAL/old" "$TMP" 755 &&
       change_file "$PRESERVED" "$before_old" "$next_old" - "" "$TMP" 755 ||
       abort "cannot restore the authenticated stock slot or remove the owned backup"
@@ -1366,6 +1388,7 @@ case "$MODE" in
 esac
 [ "$before_image" = "$next_image" ] || [ "$next_image" != - ] || say "removed $IMG"
 PHASE=mount-replay
+screen_progress 80 "Restoring the mount stack."
 verify_layers && replay_mounts "$MOUNTS_FINAL" && [ "$(mp_lines)" = "$MOUNTS_FINAL" ] ||
   abort "cannot restore the exact intended mount order" 5
 PHASE=recovery-script-check
@@ -1374,6 +1397,7 @@ PHASE=recovery-script-check
 # and nothing else.
 check_scripts "$SUMS_FINAL" || abort "$SCRIPT_ERROR" 6
 PHASE=commit
+screen_progress 90 "Verifying and committing the transaction."
 if [ "$MODE" != rehearse ]; then
   change_file "$OWNER" "$before_owner" "$next_owner" "$next_owner" "$JOURNAL/after" "$OWNER_TMP" 600 ||
     abort "cannot publish verified ownership"

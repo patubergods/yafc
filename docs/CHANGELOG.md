@@ -5,10 +5,11 @@ mods; anything before the split is not part of this repository.
 
 ## Unreleased
 
-- Add optional FMods progress for normal install and uninstall. After verified success and a
-  persisted receipt, the screen prompts for USB removal and can restart SYNC after the actual
-  drive is removed. Failure never triggers automatic restart; the popup and manual restart remain
-  the fallback. This behavior is **UNPROVEN** on a radio.
+- Add optional FMods progress for normal install and uninstall, with release title, developer
+  credit, phase milestones and an error notice. After verified success and a persisted receipt,
+  the screen prompts for USB removal and can restart SYNC after the actual drive is removed.
+  Failure never triggers automatic restart; the popup and manual restart remain the fallback.
+  This behavior is **UNPROVEN** on a radio.
 
 ## YAFC 0.1.0-beta.10 — Final Beta
 

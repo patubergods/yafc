@@ -416,6 +416,7 @@ class Rig:
         script, n = re.subn(r"^FACTORY=[0-9a-f]{64}$", "FACTORY=" + digest(VENDOR), script, flags=re.M)
         assert n == 1, "installer must define exactly one FACTORY digest"
         (self.usb / "yafc-install.sh").write_bytes(script.encode())
+        (self.usb / "YAFC-VERSION").write_text("0.1.0-beta.10\n")
         shutil.copy2(SRC / "yafc-dispatch.sh", self.usb / "SyncMyMod/autoinstall.sh")
         self.lib.mkdir(parents=True)
         (self.mp / "scripts").mkdir()
@@ -650,8 +651,10 @@ def main() -> int:
         g.arm("RUN-YAFC-INSTALL")
         r = g.dispatch(**screen)
         check("screen: verified install sends REBOOT after receipt",
-              r.returncode == 0 and g.done() and "DEV YAFC" in g.screen_log()
-              and "PROGRESS 100" in g.screen_log()
+              r.returncode == 0 and g.done()
+              and "DEV Yet Another Fullscreen Camera v0.1.0-beta.10 - Developed by patubergods" in g.screen_log()
+              and [line for line in g.screen_log().splitlines() if line.startswith("PROGRESS ")]
+              == [f"PROGRESS {n}" for n in (10, 20, 30, 40, 50, 60, 70, 80, 90, 100)]
               and "REBOOT\nreceipt=True\n" in g.screen_log()
               and not (g.fake / "status").exists()
               and not (g.fake / "status.yafc-lock").exists()
@@ -661,7 +664,8 @@ def main() -> int:
         g.arm("RUN-YAFC-REMOVE")
         r = g.dispatch(**screen)
         check("screen: verified removal also reboots only after receipt",
-              r.returncode == 0 and g.done() and "REBOOT\nreceipt=True\n" in g.screen_log(), g)
+              r.returncode == 0 and g.done() and "REBOOT\nreceipt=True\n" in g.screen_log()
+              and "Restoring the camera library." in g.screen_log(), g)
 
         g.reset()
         screen = g.screen_env()
@@ -678,6 +682,8 @@ def main() -> int:
         r = g.dispatch(**screen)
         check("screen: failed transaction never reboots and uses popup",
               r.returncode != 0 and g.failed() and "REBOOT" not in g.screen_log()
+              and "ERROR YAFC install failed." in g.screen_log()
+              and "PROGRESS 100" not in g.screen_log()
               and "failed" in g.popups() and not (g.fake / "status").exists(), g)
 
         g.reset()
