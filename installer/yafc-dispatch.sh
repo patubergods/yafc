@@ -51,7 +51,7 @@ fi
 
 operation=$USB/yafc-operation
 if [ ! -f "$operation" ] || [ -L "$operation" ]; then
-  seen "refused: missing or invalid yafc-operation"
+  seen "refused: missing or invalid operation descriptor (yafc-operation)"
   popup "YAFC refused: the operation descriptor is missing or invalid. Nothing was changed. Details: yafc-install/seen.log."
   exit 1
 fi
