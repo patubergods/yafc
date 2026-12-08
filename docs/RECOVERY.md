@@ -13,9 +13,9 @@ Create an empty file on the unit:
 touch /fs/rwdata/yafc/DISABLE
 ```
 
-Or arm `RUN-YAFC-DISABLE` on the stick. Restart the unit so the native library evaluates the marker
-and the HMI starts with its stock layout and controls. The slot file and the HMI image remain
-installed. To re-arm the mod, remove the marker and restart again:
+Or assemble a source-built stick with `sh tools/make-usb.sh <mount-point> disable` and insert it.
+Restart the unit so the native library evaluates the switch and the HMI starts with its stock
+layout and controls. The slot file and HMI image remain installed. To re-enable the mod:
 
 ```
 rm /fs/rwdata/yafc/DISABLE
@@ -26,10 +26,12 @@ not on every frame. Do not count on closing and reopening the popup to restart t
 
 ## 2. RECOVER - interrupted install or remove
 
-After an interrupted install or remove, the installer retains a journal of the exact previous
-state. Arm `RUN-YAFC-RECOVER` on a fresh USB stick (not the old stick whose `.running` marker
-already fired). The recover mode restores the journaled previous library bytes, preserved copy,
-HMI image, and ownership record, then replays the recorded mount order. It refuses when:
+After an interrupted install or remove, the installer can retain a journal of the exact previous
+state. Preserve the failed stick and its `yafc-install/` folder. Restart SYNC to restore boot
+layering; a restart does not undo disk writes. On a fresh USB stick, run
+`sh tools/make-usb.sh <mount-point> recover`, safely eject it, and insert it in the unit. Recovery
+restores the journaled previous library bytes, preserved copy, HMI image and ownership record,
+then replays the recorded mount order. It refuses when:
 
 - no pending transaction exists (no `yafc/installer-pending/` directory);
 - the journal seal does not match its contents (tampered or corrupted);
@@ -41,13 +43,14 @@ and the unit is back to the state it was in before the interrupted request.
 
 ## 3. Removal - the file
 
-Arm `RUN-YAFC-REMOVE` on the stick and insert it. The installer deletes the HMI image
+Insert a clean stick containing the uninstall ZIP. The installer deletes the HMI image
 `/fs/images/overlay_00--yafc.img`, then restores the unit's own library from the preserved copy and
 deletes that copy. If the image cannot be removed, the library and preserved copy are left alone.
 If no preserved copy exists, the installer cannot restore the library and leaves the slot alone.
 
-To undo only the on-screen edits, arm `RUN-YAFC-REMOVE-HMI`. It deletes the HMI image and its
-legacy `.old` backup, then leaves the library alone. It replays the surviving mount layers only.
+To undo only the on-screen edits, build a stick with `sh tools/make-usb.sh <mount-point> remove-hmi`
+and insert it. It deletes the HMI image and its legacy `.old` backup, then leaves the library alone.
+It replays the surviving mount layers only.
 If deletion fails and the live image remains, the installer includes it when replaying the stack.
 
 The manual fallback is a shell: delete `/fs/images/overlay_00--yafc.img` and its `.old` backup, then
@@ -83,7 +86,7 @@ Use a soft reset to restore the boot order.
 Do not assume that a soft reset, kill switch, USB installer, or shell will be available after a
 loader failure. The preserved library is useful only if it is verified and the unit still has a
 working recovery path. Install, uninstall and reinstall ran once on one radio, but
-`RUN-YAFC-RECOVER` and the kill switch have not been exercised on a radio.
+authenticated recovery and the kill switch have not been exercised on a radio.
 
 ## The one rule
 

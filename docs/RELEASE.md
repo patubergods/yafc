@@ -3,17 +3,22 @@
 How the two ready-made zips are built and published. The build script does not run on a radio, and no zip
 is ever committed: `dist/` is ignored, and the zips are attached to a GitHub release.
 
+This page describes unreleased source behavior. Published beta.10 assets retain their original
+marker-based interface and are not replaced by these changes.
+
 ## What comes out
 
-| File | Stick marker | What the reader gets |
+| File | Selected operation | What the reader gets |
 |---|---|---|
-| `YAFC-<version>-install.zip` | `RUN-YAFC-INSTALL` | installs the library and HMI overlay |
-| `YAFC-<version>-uninstall.zip` | `RUN-YAFC-REMOVE` | removes the HMI overlay and restores the unit's own library if preserved |
+| `YAFC-<version>-install.zip` | `install` | installs the library and HMI overlay |
+| `YAFC-<version>-uninstall.zip` | `remove` | removes the HMI overlay and restores the unit's own library if preserved |
 | `SHA256SUMS` | - | the two hashes |
 
 The zip root **is** the stick root: `SyncMyMod/`, `yafc-install.sh`, `yafc-payload/`, `tools/`,
-`START-HERE.txt`, `YAFC-VERSION` (the release label recorded in the request log), one marker,
-and `DISCLAIMER.txt` when `docs/DISCLAIMER.md` exists. Unzip directly onto the USB drive root.
+`START-HERE.txt`, `YAFC-VERSION` (the release label recorded in the request log), `yafc-operation`,
+and `DISCLAIMER.txt` when `docs/DISCLAIMER.md` exists. Unzip directly onto a clean USB drive root.
+Each insertion starts the selected operation; a successful operation can run again on reinsertion.
+Failed or interrupted requests leave internal state that blocks repeats on that stick.
 
 ## Build
 
@@ -23,13 +28,12 @@ sh tools/make-release.sh 0.3.0        # or name it
 ```
 
 Needs WSL Ubuntu with the cross toolchain ([BUILD.md](BUILD.md)) and `python3`. It runs
-`toolchain/build-slot.sh` (which lints) and `toolchain/probe/build-probe.sh`, stages a stick with
-`tools/make-usb.sh` into a fresh scratch directory per variant - `make-usb.sh` refuses an armed
-stick, so the marker is created only after assembly - and writes the zips plus `SHA256SUMS` into
+`toolchain/build-slot.sh` (which lints) and `toolchain/probe/build-probe.sh`, stages each variant
+with `tools/make-usb.sh` in a fresh scratch directory, and writes the zips plus `SHA256SUMS` into
 `dist/`. The scratch directory is removed.
 
-A leftover rehearsal zip for the same version is removed. Manual rehearsal mode remains
-available on a source-built stick; there is no rehearsal download.
+A leftover rehearsal zip for the same version is removed. Developer modes are available on a
+source-built stick; there is no rehearsal download.
 
 The zips are byte-for-byte reproducible for one version: entries are sorted, timestamps are
 fixed, entries are stored rather than compressed, and modes are normalised. Two runs give the

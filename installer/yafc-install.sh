@@ -3,8 +3,8 @@
 # preserved copy of the unit's OWN library beside it so every other process that
 # uses that slot keeps working, and publish the HMI edits as a small overlay image.
 #
-# RUN ON THE UNIT from the marker dispatcher:
-#   sh yafc-install.sh <usb-root> <mode> <running-marker>
+# RUN ON THE UNIT from the dispatcher:
+#   sh yafc-install.sh <usb-root> <mode> <request-state>
 #
 #   install    build and read back the HMI image from the unit's own QML files
 #              plus YAFC's Hero icon artwork, journal the exact previous slot,
@@ -36,9 +36,9 @@ LC_ALL=C
 export PATH LD_LIBRARY_PATH LC_ALL
 unalias -a 2>/dev/null || true
 
-USB=${1:?usage: yafc-install.sh USB MODE MARKER}
+USB=${1:?usage: yafc-install.sh USB MODE STATE}
 MODE=${2:?missing mode}
-MARKER=${3:?missing marker}
+STATE=${3:?missing request state}
 M=$USB/yafc-payload
 REPORT=$USB/yafc-install
 MP=${YAFC_MP:-/fs/mp}
@@ -89,11 +89,11 @@ sync3() { sync && sync && sync; }
 sums() { for f in $RECOVERY; do cksum "$MP/scripts/$f" || return 1; done; }
 
 # --- request and receipts ----------------------------------------------------
-# The dispatcher writes a request ID into the .running marker and creates the
+# The dispatcher writes a request ID into the running state and creates the
 # per-request report directory. Every receipt line names the request, the mode
 # and the stage it was written at, so an old receipt cannot pass for this one.
-plain "$MARKER" || { echo "missing plain running marker" >&2; exit 3; }
-REQUEST=$(cat "$MARKER") && request_id "$REQUEST" || exit 3
+plain "$STATE" || { echo "missing plain request state" >&2; exit 3; }
+REQUEST=$(cat "$STATE") && request_id "$REQUEST" || exit 3
 OUT=$REPORT/request-$REQUEST
 directory "$REPORT" && directory "$OUT" || exit 3
 for file in "$REPORT/install.log" "$REPORT/DONE" "$REPORT/FAILED"; do
@@ -197,11 +197,117 @@ receipt() {
   ( umask 077; set -C; printf '%s\n' "request=$REQUEST mode=$MODE stage=$PHASE $2" > "$OUT/$1" ) &&
     sync && cat "$OUT/$1" >> "$REPORT/$1" && sync
 }
-# --- on-screen notice --------------------------------------------------------
-# utserviceutility popup is the only display action this installer uses. It is
-# best-effort: a missing or stuck utility must never change the outcome, so the
-# call runs as a bounded child and its status is ignored. The owner should not
-# have to open the USB stick to learn what happened.
+# The optional FMods screen owns its FIFO only while this worker owns the lock.
+# A foreign or stale status path is never removed or written.
+SCREEN_CMD=${YAFC_SCREEN_CMD:-/fs/rwdata/dev/instutility}
+SCREEN_STATUS=${YAFC_SCREEN_STATUS:-/fs/tmpfs/status}
+SCREEN_LOCK=${SCREEN_STATUS}.yafc-lock
+SCREEN_PID=
+SCREEN_INODE=
+SCREEN_WATCH_PID=
+SCREEN_USB=$USB
+SCREEN_WAIT=120
+# Fixture overrides cannot drive the installed utility or its conventional FIFO.
+case "$USB" in
+  /fs/usb[0-9]*)
+    case "${USB#/fs/usb}" in *[!0-9]*) SCREEN_USB= ;; esac ;;
+  *)
+    SCREEN_USB=
+    if [ "$SCREEN_CMD" != /fs/rwdata/dev/instutility ] &&
+       [ "$SCREEN_STATUS" != /fs/tmpfs/status ] && [ -n "${YAFC_SCREEN_TEST_USB-}" ]; then
+      SCREEN_USB=$YAFC_SCREEN_TEST_USB
+      SCREEN_WAIT=3
+    fi ;;
+esac
+screen_stop() {
+  [ -z "$SCREEN_WATCH_PID" ] || { kill "$SCREEN_WATCH_PID" 2>/dev/null || :; wait "$SCREEN_WATCH_PID" 2>/dev/null || :; SCREEN_WATCH_PID=; }
+  [ -z "$SCREEN_PID" ] || { kill "$SCREEN_PID" 2>/dev/null || :; wait "$SCREEN_PID" 2>/dev/null || :; SCREEN_PID=; }
+  if [ -n "$SCREEN_INODE" ] && [ -p "$SCREEN_STATUS" ] && [ ! -L "$SCREEN_STATUS" ] &&
+     [ "$(ls -di "$SCREEN_STATUS" 2>/dev/null)" = "$SCREEN_INODE" ]; then
+    rm -f "$SCREEN_STATUS" 2>/dev/null || :
+  fi
+  if [ -n "$SCREEN_INODE" ]; then
+    rm -f "$SCREEN_LOCK/removed" 2>/dev/null || :
+    rmdir "$SCREEN_LOCK" 2>/dev/null || :
+  fi
+  SCREEN_INODE=
+}
+screen_send() {
+  [ -n "$SCREEN_PID" ] && kill -0 "$SCREEN_PID" 2>/dev/null &&
+    [ -p "$SCREEN_STATUS" ] && [ ! -L "$SCREEN_STATUS" ] &&
+    [ "$(ls -di "$SCREEN_STATUS" 2>/dev/null)" = "$SCREEN_INODE" ] || return 1
+  ( printf '%s\n' "$1" > "$SCREEN_STATUS" ) </dev/null >/dev/null 2>&1 &
+  screen_writer=$!
+  screen_i=0
+  while kill -0 "$screen_writer" 2>/dev/null && [ "$screen_i" -lt 3 ]; do
+    sleep 1
+    screen_i=$((screen_i + 1))
+  done
+  if kill -0 "$screen_writer" 2>/dev/null; then
+    kill "$screen_writer" 2>/dev/null || :
+    wait "$screen_writer" 2>/dev/null || :
+    return 1
+  fi
+  wait "$screen_writer" 2>/dev/null
+}
+screen_start() {
+  case "$MODE" in install|remove) ;; *) return ;; esac
+  [ -n "$SCREEN_USB" ] && directory "$SCREEN_USB" && [ -x "$SCREEN_CMD" ] || return
+  ( umask 077; mkdir "$SCREEN_LOCK" ) 2>/dev/null || return
+  if exists "$SCREEN_STATUS"; then rmdir "$SCREEN_LOCK" 2>/dev/null || :; return; fi
+  "$SCREEN_CMD" </dev/null >/dev/null 2>&1 &
+  SCREEN_PID=$!
+  screen_i=0
+  while [ "$screen_i" -lt 5 ] && kill -0 "$SCREEN_PID" 2>/dev/null && [ ! -p "$SCREEN_STATUS" ]; do
+    sleep 1
+    screen_i=$((screen_i + 1))
+  done
+  if [ ! -p "$SCREEN_STATUS" ] || [ -L "$SCREEN_STATUS" ] || ! kill -0 "$SCREEN_PID" 2>/dev/null; then
+    kill "$SCREEN_PID" 2>/dev/null || :
+    wait "$SCREEN_PID" 2>/dev/null || :
+    SCREEN_PID=
+    rmdir "$SCREEN_LOCK" 2>/dev/null || :
+    return
+  fi
+  SCREEN_INODE=$(ls -di "$SCREEN_STATUS" 2>/dev/null) || SCREEN_INODE=
+  [ -n "$SCREEN_INODE" ] || { screen_stop; rmdir "$SCREEN_LOCK" 2>/dev/null || :; return; }
+  ( while directory "$SCREEN_USB"; do sleep 1; done; : > "$SCREEN_LOCK/removed" ) </dev/null >/dev/null 2>&1 &
+  SCREEN_WATCH_PID=$!
+  screen_version=unknown
+  if plain "$USB/YAFC-VERSION"; then
+    screen_version=$(awk 'NR == 1 && length($0) <= 80 && $0 ~ /^[A-Za-z0-9][A-Za-z0-9._+-]*$/ { value=$0 }
+      END { if (NR == 1 && value != "") print value; else print "unknown" }' "$USB/YAFC-VERSION") || screen_version=unknown
+  fi
+  screen_send "DEV Yet Another Fullscreen Camera v${screen_version} - Developed by patubergods" &&
+    screen_send "PROGRESS 10" &&
+    screen_send "Checking YAFC ${MODE} prerequisites. Do not remove the USB drive." || screen_stop
+}
+screen_progress() {
+  [ -n "$SCREEN_PID" ] || return 0
+  screen_send "PROGRESS $1" && screen_send "$2" || screen_stop
+  return 0
+}
+screen_error() {
+  [ -z "$SCREEN_PID" ] || screen_send "ERROR YAFC ${MODE} failed. See yafc-install/install.log on the USB stick." || :
+  screen_stop
+}
+screen_complete() {
+  [ -n "$SCREEN_PID" ] && directory "$SCREEN_USB" && [ ! -e "$SCREEN_LOCK/removed" ] || { screen_stop; return 1; }
+  screen_send "PROGRESS 100" &&
+    screen_send "YAFC complete. Remove the USB drive to restart SYNC." || { screen_stop; return 1; }
+  cd / || { screen_stop; return 1; }
+  screen_i=0
+  while directory "$SCREEN_USB" && [ "$screen_i" -lt "$SCREEN_WAIT" ] && kill -0 "$SCREEN_PID" 2>/dev/null; do
+    sleep 1
+    screen_i=$((screen_i + 1))
+  done
+  if ! directory "$SCREEN_USB" && kill -0 "$SCREEN_PID" 2>/dev/null; then
+    screen_send REBOOT && { sleep 3; screen_stop; return 0; }
+  fi
+  screen_stop
+  return 1
+}
+# Popup remains the fallback when the optional screen cannot take over.
 POPUP_TEXT=${YAFC_POPUP_TEXT:-/fs/tmpfs/yafc-popup.txt}
 popup() {  # popup MESSAGE
   printf '%s\n' "$1" > "$POPUP_TEXT" 2>/dev/null || return 0
@@ -226,6 +332,7 @@ popup_done() {
   esac
 }
 die() {
+  screen_error
   diagnostics after || true
   say "FAIL: $1" || true
   receipt FAILED "$1" || true
@@ -235,12 +342,15 @@ die() {
 ok() {
   PHASE=receipt
   diagnostics after || true
-  # Consume the request before DONE: DONE never coexists with this .running marker.
-  [ "$(cat "$MARKER")" = "$REQUEST" ] && rm "$MARKER" && sync ||
-    die "operation verified; cannot consume this request durably"
+  if [ -n "$SCREEN_PID" ] && { ! directory "$SCREEN_USB" || [ -e "$SCREEN_LOCK/removed" ]; }; then
+    screen_stop
+  fi
   receipt DONE "operation verified" || die "operation verified; DONE receipt not confirmed"
-  popup_done || true
-  say "done"
+  [ "$(cat "$STATE")" = "$REQUEST" ] && rm "$STATE" && sync ||
+    die "operation verified; cannot consume this request durably"
+  say "done" || true
+  trap 'screen_stop; exit 5' HUP INT TERM
+  screen_complete || popup_done || true
   exit 0
 }
 case "$MODE" in install|rehearse|remove|remove-hmi|recover|disable) ;; *) die "unknown mode" 3 ;; esac
@@ -1021,7 +1131,7 @@ finish() {
       # Put the recorded layer order back if that is exact; never force it.
       [ -z "$MOUNTS0" ] || restore_stack "$MOUNTS0" || true
       observed=$(mp_lines) || observed=unreadable
-      cleanup_failed "cannot verify restoration after stage $failed_phase; journal retained at $JOURNAL for RUN-YAFC-RECOVER after a restart or manual recovery; expected mounts [$MOUNTS0]; observed mounts [$observed]" 5
+      cleanup_failed "cannot verify restoration after stage $failed_phase; journal retained at $JOURNAL for recovery after a restart; expected mounts [$MOUNTS0]; observed mounts [$observed]" 5
     fi
   fi
   if [ "$journal_owned" != 1 ] && [ -n "$MOUNTS0" ]; then
@@ -1069,6 +1179,7 @@ mkdir -p "$DATA" && directory "$DATA" && directory "$IMGDIR" || die "invalid sto
   die "installer lock exists or is inaccessible; a restart clears a stale lock" 3
 trap finish EXIT
 trap 'abort "installer interrupted at $PHASE" 5' HUP INT TERM
+screen_start || :
 detect_base
 say "preflight: storage and lock verified; base=${BASEDEV:-not found}" || true
 
@@ -1090,9 +1201,9 @@ if [ "$MODE" = recover ]; then
 fi
 
 ! exists "$JOURNAL" ||
-  abort "pending transaction from an interrupted request; preserve the logs and use RUN-YAFC-RECOVER" 3
+  abort "pending transaction from an interrupted request; preserve the logs and use recover mode" 3
 ! find_legacy_intent ||
-  abort "pending legacy rename intent; use RUN-YAFC-RECOVER" 3
+  abort "pending legacy rename intent; use recover mode" 3
 stack0=$(mp_lines) && validate_stack "$stack0" || {
   say "mount table at refusal (base device: ${BASEDEV:-not found}):"
   mount 2>/dev/null | awk -v root="$MP" '$2 == "on" && ($3 == root || index($3, root "/") == 1) &&
@@ -1141,6 +1252,7 @@ scratch_owned=1
 mkdir "$SCRATCH/mnt" || abort "cannot create image inspection mountpoint" 10
 
 PHASE=overlay-check
+screen_progress 20 "Inspecting boot overlays."
 layer_inventory hashes || abort "cannot inventory boot overlays; nothing changed" 3
 LAYERS=$inventory
 printf '%s\n' "$LAYERS" | while IFS= read -r row; do
@@ -1161,6 +1273,7 @@ fi
 
 # --- mount reduction and build: still no slot, backup or image write -------------
 PHASE=mount-reduction
+screen_progress 30 "Preparing the mount stack."
 reduce_mounts "$MOUNTS0" || abort "$MOUNT_ERROR; no files written" 5
 unchanged_pair || abort "pair changed when exposing the base; no files written" 3
 
@@ -1169,6 +1282,7 @@ unchanged_pair || abort "pair changed when exposing the base; no files written" 
 # mounted fails with EBUSY on the radio, so this runs after the reduction, not
 # before it.
 PHASE=overlay-inspect
+screen_progress 40 "Checking for overlay conflicts."
 SHADOWED=
 if ! layer_inventory inspect; then
   [ -z "$SHADOWED" ] || abort "boot overlay $SHADOWED shadows a YAFC target path; no files written" 3
@@ -1188,6 +1302,7 @@ if [ "$MODE" = remove ] || [ "$MODE" = remove-hmi ]; then
 fi
 if [ "$MODE" = install ] || [ "$MODE" = rehearse ]; then
   PHASE=hmi-build
+  screen_progress 50 "Building and verifying the HMI image."
   do_hmi || exit "$RC"
 fi
 if [ "$MODE" = install ]; then
@@ -1197,6 +1312,7 @@ fi
 
 # --- transaction ---------------------------------------------------------------------
 PHASE=journal
+screen_progress 60 "Saving the previous state."
 if [ "$MODE" = install ] && [ "$before_owner" = - ] && [ "$before_old" = "$FACTORY" ]; then
   write_legacy_intent || abort "cannot persist authenticated legacy rename intent"
   base_write || abort "mount -uw failed before legacy rename"
@@ -1221,6 +1337,7 @@ case "$MODE" in
     prepare_change "$new_sha" "$FACTORY" "$build_sha" "$next_old2" ||
       abort "cannot persist the intended slot and image digests"
     PHASE=slot-write
+    screen_progress 70 "Installing and verifying the camera library."
     base_write || abort "mount -uw failed"
     old_source=$JOURNAL/old
     [ "$before_old" != - ] || old_source=$JOURNAL/slot
@@ -1250,6 +1367,7 @@ case "$MODE" in
   remove)
     prepare_change "$FACTORY" - - - || abort "cannot persist the intended stock state"
     PHASE=slot-remove
+    screen_progress 70 "Restoring the camera library."
     base_write && change_file "$SLOT" "$before_slot" "$next_slot" "$next_slot" "$JOURNAL/old" "$TMP" 755 &&
       change_file "$PRESERVED" "$before_old" "$next_old" - "" "$TMP" 755 ||
       abort "cannot restore the authenticated stock slot or remove the owned backup"
@@ -1269,6 +1387,7 @@ case "$MODE" in
 esac
 [ "$before_image" = "$next_image" ] || [ "$next_image" != - ] || say "removed $IMG"
 PHASE=mount-replay
+screen_progress 80 "Restoring the mount stack."
 verify_layers && replay_mounts "$MOUNTS_FINAL" && [ "$(mp_lines)" = "$MOUNTS_FINAL" ] ||
   abort "cannot restore the exact intended mount order" 5
 PHASE=recovery-script-check
@@ -1277,6 +1396,7 @@ PHASE=recovery-script-check
 # and nothing else.
 check_scripts "$SUMS_FINAL" || abort "$SCRIPT_ERROR" 6
 PHASE=commit
+screen_progress 90 "Verifying and committing the transaction."
 if [ "$MODE" != rehearse ]; then
   change_file "$OWNER" "$before_owner" "$next_owner" "$next_owner" "$JOURNAL/after" "$OWNER_TMP" 600 ||
     abort "cannot publish verified ownership"

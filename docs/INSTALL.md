@@ -1,8 +1,10 @@
 # Installing
 
-The installer runs on the unit, under the jailbreak's USB hook. It never runs from a host against
-a radio. Everything it needs is on the stick, and it arrives **unarmed**: the stick does nothing
-until you create one marker.
+The installer runs on the unit under the jailbreak's USB hook. Each package selects its operation
+and starts it on insertion, without an arm marker. Reinsertion after success starts it again.
+
+This page describes the unreleased source tree. Published beta.10 ZIPs retain their original
+marker-based interface; follow their bundled instructions instead.
 
 Just want a file to put on a USB drive, with no build? Start at
 [EASY-INSTALL.md](EASY-INSTALL.md); this page is the detail behind it.
@@ -20,14 +22,13 @@ delete their files.
 ```
 sh toolchain/build-slot.sh          # toolchain/bin/libyafc.so
 sh toolchain/probe/build-probe.sh   # toolchain/probe/bin/slotprobe
-sh tools/make-usb.sh <mount-point>  # the stick
+sh tools/make-usb.sh <mount-point> install  # source-built install stick
 ```
 
 `build-slot.sh` refuses a build that would not be safe in the slot (see [BUILD.md](BUILD.md)).
 `make-usb.sh` writes a hash list (`yafc-payload/SHA256SUMS`) covering the library,
-probe, configuration, every fragment and every Hero icon, and refuses to overwrite
-an armed stick.
-It refuses an older slot binary that lacks the view mailbox. Rebuild before staging the stick.
+probe, configuration, every fragment and every Hero icon. It refuses an older slot binary that
+lacks the view mailbox. Rebuild before staging the stick.
 
 ## The stick layout
 
@@ -42,29 +43,31 @@ It refuses an older slot binary that lacks the view mailbox. Rebuild before stag
   yafc-payload/hmi/icons/       YAFC's Hero icon artwork (ten PNGs)
   yafc-payload/SHA256SUMS
   tools/apply-hmi-fragments.sh
-  RUN-YAFC-*                    you create exactly one
+  yafc-operation                selected operation
 ```
 
 ## The six modes
 
-Create **exactly one** marker at the stick root. The dispatcher refuses if it finds more than one.
+Use `sh tools/make-usb.sh <mount-point> <mode>` to assemble a source-built stick. Insertion runs
+the selected mode immediately, including again after success. Release ZIPs provide only
+`install` and `remove`. Use a clean drive for each operation.
 
-| Marker | What it does |
+| Mode | What it does |
 |---|---|
-| `RUN-YAFC-REHEARSE` | Writes the current slot bytes through the same path, and builds and verifies the HMI image without publishing it or seeding configuration. Do this first. |
-| `RUN-YAFC-INSTALL` | Initializes `camera.conf` if absent, installs and probes the library, then builds and publishes the HMI image. |
-| `RUN-YAFC-REMOVE` | Deletes the HMI image, then restores the unit's own library and deletes the preserved copy if present. |
-| `RUN-YAFC-REMOVE-HMI` | Deletes the HMI image only. The library is untouched. |
-| `RUN-YAFC-RECOVER` | Restores the journaled previous state from an interrupted install or remove. Refuses when the journal does not authenticate, a file is not at its recorded digest, or a layer is busy. The marker must be on a fresh stick (the `.running` file from the failed request is on the old stick, which does nothing). |
-| `RUN-YAFC-DISABLE` | Writes the kill switch. No mount work. |
+| `rehearse` | Writes the current slot bytes through the same path, and builds and verifies the HMI image without publishing it or seeding configuration. Do this first. |
+| `install` | Initializes `camera.conf` if absent, installs and probes the library, then builds and publishes the HMI image. |
+| `remove` | Deletes the HMI image, then restores the unit's own library and deletes the preserved copy if present. |
+| `remove-hmi` | Deletes the HMI image only. The library is untouched. |
+| `recover` | Restores the journaled previous state from an interrupted install or remove. Refuses when the journal does not authenticate, a file is not at its recorded digest, or a layer is busy. Use a fresh stick after restarting SYNC; preserve the failed stick. |
+| `disable` | Writes the kill switch. No mount work. |
 
 On one 2020 Explorer ST with the 10-inch portrait screen, the packaged installer was run:
 install, uninstall and reinstall all completed, and the owner saw the front and rear views, the
 view selector, Zoomed View, the Hero icon and the "Please wait" cover work after the install.
 That is **verified on one radio**. Testers later reported a beta.9 install after removing a
 third-party app store and a successful install on SYNC build 26057. These reports do not establish
-broad compatibility or verify beta.10 on a radio. `RUN-YAFC-RECOVER`, the DISABLE kill switch
-live, rehearsal on a radio, and the QNX items below remain **UNPROVEN**.
+broad compatibility or verify beta.10 on a radio. Authenticated recovery, the DISABLE kill switch
+live, rehearsal and the marker-free interface on a radio, and the QNX items below remain **UNPROVEN**.
 
 **UNPROVEN:** the following QNX behaviours on a radio:
 - the `DL_DEBUG=libs` loader trace format used by the probe;
@@ -78,10 +81,9 @@ live, rehearsal on a radio, and the QNX items below remain **UNPROVEN**.
 
 Both the dispatcher and the worker show a message on the radio through the `utserviceutility`
 popup, best effort and bounded to 5 seconds; it never changes the outcome. A success, failure,
-removed, rehearsal, recover or disabled variant appears within about two minutes of plugging the
-drive in, and the dispatcher adds a no-marker or refused message when nothing was armed. Whether
-the text appears on every radio is **UNPROVEN** beyond the one radio; the popup itself is
-`host-verified` against a fake `utserviceutility`.
+removed, rehearsal, recover or disabled variant may appear within about two minutes of plugging the
+drive in; the dispatcher also reports refusals. Whether the text appears on every radio is
+**UNPROVEN** beyond the one radio; the popup itself is `host-verified` against a fake `utserviceutility`.
 
 The receipts are in `yafc-install/` at the stick root: `DONE`, `FAILED`, `install.log`,
 `request-<ID>/` (its own `install.log`, `probe.out`, `probe.err`, `DONE` or `FAILED`) and
@@ -108,12 +110,11 @@ The inspection mount is read-only and is unmounted before any write begins.
 
 ### Request-ID receipts
 
-The dispatcher writes a unique request ID (timestamp format) into the `.running` marker before
-starting the installer. Every receipt is per-request: the report directory is
-`yafc-install/request-<id>/`, with its own `install.log`, `DONE` and `FAILED`. Every receipt
-line includes the request ID, the mode, and the stage it was written at. An old receipt from a
-different request never passes for the current one. The marker is consumed (deleted) only after
-`DONE` is written; a failed stick keeps its `.running` file and does nothing on reinsertion.
+The dispatcher writes a unique request ID into internal `yafc-install/request.running` state before
+starting the installer. Every receipt is per-request: `yafc-install/request-<id>/` has its own
+`install.log`, `DONE` and `FAILED`. Each receipt line includes request ID, mode and stage. An old
+receipt never proves the current request succeeded. Success clears the internal state; failure or
+interruption retains it and blocks further runs on that stick.
 
 ### The session/ready handshake
 
@@ -133,7 +134,7 @@ cross-process liveness proof. `DISABLE` prevents new requests but does not kill 
 
 ## What the installer does, in order
 
-1. Renames the marker to `<marker>.running`, so a boot mid-install does not re-run it.
+1. Creates internal request state so an interrupted operation is not repeated on the same stick.
 2. Reads the stick layout: the payload at the stick root.
 3. Refuses if the base device or the recovery scripts do not check out.
 4. Unmounts the image layers in the captured `/fs/mp` stack, leaving the base device.
@@ -155,7 +156,7 @@ Install is all-or-nothing. The slot library is written and probed only after the
 persisted and before the image is published. A failure before the slot write (exit 8 for a missing
 stock file, 9 for fragment refusal, 10 for image build or read-back) leaves the slot untouched.
 A failure after the slot write causes a rollback to the journaled previous library bytes, or
-retains the journal for `RUN-YAFC-RECOVER` if the rollback cannot be verified. Exit 12 means the
+retains the journal for authenticated recovery if the rollback cannot be verified. Exit 12 means the
 image could not be published after a successful probe; the slot is rolled back. There is no
 "library installed but HMI not published" state. `DONE` is never written after a failure.
 
@@ -171,13 +172,19 @@ Another image sorting earlier in the boot `overlay*.img` list can shadow the YAF
 
 ## After the install
 
-Reboot once (Power + Seek-Right). Check the camera with the vehicle stationary. If the picture is
-wrong, use `/fs/rwdata/yafc/DISABLE` and restart as described in [RECOVERY.md](RECOVERY.md).
+After successful install, remove the USB when prompted for the optional automatic restart. The
+optional screen identifies the YAFC release and shows progress at transaction phases; percentages
+are milestones, not time estimates. On failure it sends an error notice and shows a popup with the
+log location. If the progress screen is unavailable, use the success popup and reboot manually
+(Power + Seek-Right). Failure never triggers an automatic restart. Check the matching request
+receipt and the camera with the vehicle stationary. If the picture is wrong, use
+`/fs/rwdata/yafc/DISABLE` and restart as described in [RECOVERY.md](RECOVERY.md). The optional
+screen and automatic restart are **UNPROVEN** on a radio.
 
 ## The on-screen edits
 
 `install` applies the fragments to copies of the unit's own four stock files and publishes the
-image. `rehearse` builds the image without publishing. To undo only the HMI, arm
-`RUN-YAFC-REMOVE-HMI`; `RUN-YAFC-REMOVE` removes both the library and the HMI. The public
-installer's beta.10 USB image path is **UNPROVEN on a radio**. See [HMI-PATCH.md](HMI-PATCH.md)
+image. `rehearse` builds the image without publishing. Use a source-built `remove-hmi` stick to
+undo only the HMI; the uninstall package removes both library and HMI. The public installer's
+beta.10 USB image path is **UNPROVEN on a radio**. See [HMI-PATCH.md](HMI-PATCH.md)
 and [RECOVERY.md](RECOVERY.md).

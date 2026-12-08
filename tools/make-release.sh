@@ -3,9 +3,9 @@
 #
 #   sh tools/make-release.sh [version]
 #
-# Runs in WSL Ubuntu (docs/BUILD.md). It builds the library and the probe, stages
-# a stick with tools/make-usb.sh, arms ONE marker on a fresh copy per variant, and
-# writes YAFC-<version>-{install,uninstall}.zip plus SHA256SUMS into dist/.
+# Runs in WSL Ubuntu (docs/BUILD.md). It builds the library and probe, stages
+# a stick with tools/make-usb.sh, and writes both operation-specific archives
+# plus SHA256SUMS into dist/.
 # The zip root is the stick root, so unzipping onto a USB drive root is the whole
 # job. Nothing is committed: zips are attached to a GitHub release (docs/RELEASE.md).
 #
@@ -52,14 +52,12 @@ cp -f "$PROBE" "$WORK/repo/toolchain/probe/bin/slotprobe"
 start_here() {
   case "$1" in
     install)
-      MARK=RUN-YAFC-INSTALL
       what="Installs the YAFC camera library and HMI overlay. On the development vehicle,
 fullscreen rear video appeared early, before SYNC finished starting. The 360 view,
 parking sensors and view-selection buttons appeared later as the interface loaded."
       undo="For a verified install, use YAFC-$VERSION-uninstall.zip on a separate drive."
       ;;
     uninstall)
-      MARK=RUN-YAFC-REMOVE
       what="Removes an owned YAFC overlay and restores the verified factory library.
 The installer refuses if it cannot verify ownership or the restored source."
       undo="A soft reset reloads the current files; it cannot undo a persistent write."
@@ -89,17 +87,21 @@ Install only while parked.
 STEPS
 1. Back up the USB drive. Unzip to the root of a drive that already works with the USB hook.
 2. Park with the brake held, turn the ignition on, wait for SYNC, then plug it in. Leave it alone.
-3. Within about two minutes the radio should show a message: success, failure, or "no marker armed".
-   Do not pull the drive before a message appears or two minutes pass.
-4. After a success message, restart SYNC: hold Power + Seek-Right about 10 seconds.
+3. The FMods installer status screen should appear within about two minutes of insertion.
+   If it cannot open, YAFC uses a result popup. Leave the drive connected while work is in progress.
+   Do not assume work finished merely because two minutes passed.
+4. On success, if prompted, remove the USB; SYNC can restart automatically after the pull.
+   If the screen is unavailable, use the success popup and restart manually: hold Power +
+   Seek-Right about 10 seconds. Failure never triggers an automatic restart.
+   Progress and automatic restart are unproven on a radio.
 
 LOGS, on this USB drive in the folder yafc-install/:
   DONE         the success receipt.   FAILED   the failure receipt and the reason.
   install.log  the full log.          request-<ID>/  the detailed receipts of one run.
-  seen.log     one line per plug-in, including when nothing was armed.
+  seen.log     dispatcher refusals.
 
 CHECK: match the DONE or FAILED request ID to this run in install.log.
-If $MARK.running remains or the result is unclear, preserve the stick and logs.
+If yafc-install/request.running remains or the result is unclear, preserve the stick and logs.
 Do not retry. Recovery: https://github.com/patubergods/yafc/blob/main/docs/RECOVERY.md.
 UNDO: $undo
 
@@ -136,20 +138,19 @@ PY
 
 for variant in install uninstall; do
   case "$variant" in
-    install) marker=RUN-YAFC-INSTALL ;;
-    uninstall) marker=RUN-YAFC-REMOVE ;;
+    install) operation=install ;;
+    uninstall) operation=remove ;;
   esac
   dest=$WORK/stick-$variant
-  sh "$WORK/repo/tools/make-usb.sh" "$dest" >/dev/null
+  sh "$WORK/repo/tools/make-usb.sh" "$dest" "$operation" >/dev/null
   printf '%s\n' "$VERSION" > "$dest/YAFC-VERSION"
   start_here "$variant" > "$dest/START-HERE.txt"
   # The full disclaimer lives in the repository; the stick gets a copy when there is one.
   if [ -f "$REPO/docs/DISCLAIMER.md" ]; then
     cp -f "$REPO/docs/DISCLAIMER.md" "$dest/DISCLAIMER.txt"
   fi
-  : > "$dest/$marker"
   zip_stick "$dest" "$OUT/YAFC-$VERSION-$variant.zip"
-  echo "made YAFC-$VERSION-$variant.zip ($marker armed)"
+  echo "made YAFC-$VERSION-$variant.zip ($operation)"
 done
 
 # Do not leave an obsolete archive from an earlier build of the same version.

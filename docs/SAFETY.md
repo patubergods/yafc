@@ -31,7 +31,7 @@ vehicle will boot or recover after an interrupted write.
 ## Before a first trial
 
 1. The undo path is known and written down: [RECOVERY.md](RECOVERY.md).
-2. `RUN-YAFC-REHEARSE` has run clean on that unit.
+2. Rehearsal has run clean on that unit; see [INSTALL.md](INSTALL.md) for the developer procedure.
 3. The vehicle is stationary. Nothing in the camera path requires Park, but a picture change does
    not belong in motion.
 4. Someone can reach the unit and hold a reset if the picture does not come back.

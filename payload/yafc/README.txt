@@ -20,7 +20,7 @@ the installer verifies and stages it in RAM before making it executable.
 Install is all-or-nothing. The slot library is written only after the journal
 is persisted. A failure before the slot write (exit 8/9/10) leaves the slot
 untouched. A failure after the slot write rolls back to the journaled previous
-library bytes, or retains the journal for RUN-YAFC-RECOVER. There is no
+library bytes, or retains the journal for authenticated recovery. There is no
 "library installed but HMI not published" state.
 
 On the developer's 2020 Explorer ST, fullscreen rear video appeared before
@@ -37,7 +37,7 @@ On-screen notices
 
 Both the dispatcher and the worker show a message on the radio through the
 utserviceutility popup, best effort and bounded to 5 seconds. It never changes
-the outcome. Expect a success, failure or no-marker message within about two
+the outcome. Expect a success or failure message within about two
 minutes of plugging the drive in. The text file is /fs/tmpfs/yafc-popup.txt.
 Whether the text appears on every radio is UNPROVEN beyond the one radio.
 
@@ -47,10 +47,9 @@ Logs and reporting a problem
 Everything is in the folder yafc-install/ at the root of the USB drive: DONE
 (success receipt lines), FAILED (failure receipt with the reason),
 install.log (full timestamped log), request-<ID>/ (one folder per run with its
-own install.log, probe.out, probe.err, and DONE or FAILED), and seen.log (one
-line per plug-in). "stick seen; no marker, nothing done" means the drive was
-noticed but no marker was armed, so nothing changed; the install marker is
-used up after a success, so re-arm by copying a fresh install zip.
+own install.log, probe.out, probe.err, and DONE or FAILED), and seen.log.
+Each insertion after success starts the package operation again. A failed or
+interrupted request retains internal state and blocks subsequent runs.
 
 YAFC does not upload logs or collect telemetry. To report a problem, open an
 issue at https://github.com/patubergods/yafc/issues/new/choose and attach the
@@ -64,13 +63,13 @@ down on the next camera process start. It cannot repair a missing required
 library. Preserve the stick and logs after a failure; do not retry the request.
 https://github.com/patubergods/yafc/blob/main/docs/RECOVERY.md
 
-RUN-YAFC-RECOVER
-----------------
+Interrupted requests
+--------------------
 
-On a fresh stick, recovers from an interrupted install or remove. It restores
-the journaled previous library bytes, preserved copy, HMI image, and ownership
-record, then replays the recorded mount order. Refuses when the journal does
-not authenticate, a file digest differs, or a layer is busy.
+Preserve the failed stick and its yafc-install/ diagnostics. Restart SYNC and
+follow RECOVERY.md before retrying. Recovery restores the journaled previous
+library bytes, preserved copy, HMI image and ownership record only when the
+journal and file digests authenticate and the mount layers can be replayed.
 
 One unowned stock
 -----------------
@@ -116,8 +115,9 @@ Per-request receipts
 --------------------
 
 Each receipt is in a request-specific directory under yafc-install/request-<id>/.
-The .running marker carries a unique request ID and is consumed only when DONE
-is written. An old receipt never passes for the current request.
+The internal request state carries a unique request ID. A failed or interrupted
+request keeps that state and blocks repeats. An old receipt never passes for
+the current request.
 
 hmi/ holds the on-screen edits as fragments: our code plus short anchor strings,
 applied to the radio's own HMI files by tools/apply-hmi-fragments.sh. No Ford QML

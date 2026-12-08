@@ -1,17 +1,17 @@
 #!/bin/sh
 # Assemble a YAFC stick: everything the installer needs, in the layout it expects.
 #
-#   sh tools/make-usb.sh /media/<you>/<STICK>
+#   sh tools/make-usb.sh /media/<you>/<STICK> MODE
 #
-# Build the library first: sh toolchain/build-slot.sh, and the loader probe:
-# sh toolchain/probe/build-probe.sh. No vendor binary is copied and no marker is
-# created: arming the stick is a separate, deliberate act.
+# Build the library and loader probe first. MODE is install, remove, rehearse,
+# remove-hmi, recover, or disable; the operation runs on insertion.
 set -eu
 
-if [ "$#" -ne 1 ]; then
-  echo "Usage: $0 <dest>" >&2
+if [ "$#" -ne 2 ]; then
+  echo "Usage: $0 <dest> <install|remove|rehearse|remove-hmi|recover|disable>" >&2
   exit 1
 fi
+case "$2" in install|remove|rehearse|remove-hmi|recover|disable) ;; *) echo "Invalid operation: $2" >&2; exit 1 ;; esac
 
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 [ -f "$REPO/toolchain/bin/libyafc.so" ] ||
@@ -36,16 +36,15 @@ else
   : > "$STICK/.yafc-usb"
 fi
 
-# An armed stick is a request in flight: do not overwrite it.
-for m in RUN-YAFC-INSTALL RUN-YAFC-REHEARSE RUN-YAFC-REMOVE RUN-YAFC-REMOVE-HMI \
-         RUN-YAFC-DISABLE RUN-YAFC-RECOVER; do
-  for f in "$DEST/$m" "$STICK/$m" "$DEST/$m.running" "$STICK/$m.running"; do
-    if [ -e "$f" ] || [ -L "$f" ]; then
-      echo "Refusing: $f exists. Preserve the request and logs before resolving it." >&2
-      exit 1
-    fi
-  done
-done
+# Preserve evidence of an unfinished request.
+if [ -e "$DEST/yafc-install/request.running" ] || [ -L "$DEST/yafc-install/request.running" ]; then
+  echo "Refusing: $DEST/yafc-install/request.running exists. Preserve the request and logs." >&2
+  exit 1
+fi
+if [ -L "$DEST/yafc-operation" ] || { [ -e "$DEST/yafc-operation" ] && [ ! -f "$DEST/yafc-operation" ]; }; then
+  echo "Refusing invalid operation descriptor: $DEST/yafc-operation" >&2
+  exit 1
+fi
 
 # Refresh, do not skip: the stamp proves this directory is ours, so the stick must
 # match the repository. A skipped copy leaves a stale script, fragment or icon
@@ -53,6 +52,7 @@ done
 mkdir -p "$STICK" "$DEST/yafc-payload/hmi" "$DEST/tools"
 cp -f "$REPO/installer/yafc-dispatch.sh" "$STICK/autoinstall.sh"
 cp -f "$REPO/installer/yafc-install.sh" "$DEST/yafc-install.sh"
+printf '%s\n' "$2" > "$DEST/yafc-operation"
 cp -f "$REPO/tools/apply-hmi-fragments.sh" "$DEST/tools/"
 cp -f "$REPO/payload/yafc/README.txt" "$DEST/yafc-payload/"
 cp -f "$REPO/payload/config/camera.conf" "$DEST/yafc-payload/camera.conf"
@@ -79,6 +79,4 @@ cp -R "$REPO/payload/hmi/icons" "$DEST/yafc-payload/hmi/"
     tools/apply-hmi-fragments.sh > yafc-payload/SHA256SUMS &&
     cat yafc-payload/SHA256SUMS )
 echo
-echo "Stick ready and UNARMED. To request something, create ONE marker at the stick"
-echo "root: RUN-YAFC-REHEARSE, RUN-YAFC-INSTALL, RUN-YAFC-REMOVE, RUN-YAFC-REMOVE-HMI,"
-echo "RUN-YAFC-DISABLE or RUN-YAFC-RECOVER (interrupted transactions only; see recovery guide)."
+echo "Stick ready for $2. The operation runs on each insertion."

@@ -3,6 +3,19 @@
 Dates are UTC. This project was split out of a larger project that also covers the vehicle's other
 mods; anything before the split is not part of this repository.
 
+## Unreleased
+
+- Install and uninstall packages now select their operation without an arm marker. Each
+  successful insertion can be repeated; failed or interrupted requests retain internal state
+  and refuse repeats. Request diagnostics and authenticated rollback remain available. This
+  package behavior is **UNPROVEN** on a radio.
+
+- Add optional FMods progress for normal install and uninstall, with release title, developer
+  credit, phase milestones and an error notice. After verified success and a persisted receipt,
+  the screen prompts for USB removal and can restart SYNC after the actual drive is removed.
+  Failure never triggers automatic restart; the popup and manual restart remain the fallback.
+  This behavior is **UNPROVEN** on a radio.
+
 ## YAFC 0.1.0-beta.10 — Final Beta
 
 YAFC is unofficial beta software, provided AS IS without warranty express or implied. Install and

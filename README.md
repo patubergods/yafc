@@ -26,6 +26,9 @@ SYNC build 26057. These reports do not establish broad compatibility or verify b
 compatibility guarantee. Major issues may be fixed, but no updates are promised. A working
 beta.9 install does not need reinstalling.
 
+The marker-free USB instructions below describe the unreleased source tree, not the published
+beta.10 ZIPs. Beta.10 retains its original one-shot marker interface.
+
 **Before installing:** Other fullscreen camera mods and third-party app stores have caused
 install conflicts. Remove them using their documented uninstallers, then restart SYNC. Stop
 if you cannot verify clean removal; do not force removal or manually delete their files.
@@ -46,26 +49,23 @@ unit: nothing Ford ships is redistributed here. See
 
 1. `sh toolchain/build-slot.sh` and `sh toolchain/probe/build-probe.sh` — build the library and
    the loader probe (needs clang, lld, LLVM tools, Python 3, ARM cross GCC and binutils).
-2. `sh tools/make-usb.sh <mount-point>` — assemble the stick. It arrives **unarmed**.
-3. On the stick, create **one** marker: `RUN-YAFC-REHEARSE` first. It rewrites the current slot
-   bytes and checks an HMI image without publishing it or changing settings.
-4. Insert the stick. The jailbreak's USB hook runs `SyncMyMod/autoinstall.sh`, which renames the
-   marker and runs the installer. Within about two minutes the radio shows a message: success,
-   failure, or "no marker armed". The logs are on the stick in `yafc-install/` (`DONE`, `FAILED`,
-   `install.log`, `seen.log`).
-5. When rehearsal passes, `RUN-YAFC-INSTALL` writes and probes the library, then builds and
-   publishes the HMI overlay from the unit's own stock files. If the probe fails, it puts the
-   original library back. Check the receipt, reboot, and inspect the camera while parked.
+2. `sh tools/make-usb.sh <mount-point> install` — assemble an install stick, or use `remove`
+   for an uninstall stick. See [RELEASE.md](docs/RELEASE.md) for ZIP assembly.
+3. Insert the drive. The package selects the operation; no
+   marker is needed. Keep the drive connected until a terminal message or remove-USB prompt.
+4. On success, remove the drive when prompted. The optional FMods screen can restart SYNC after
+   removal; otherwise restart manually. Check the matching receipt and camera while parked.
+   Each later insertion starts the same operation again. A failed or interrupted request blocks
+   further runs on that stick; preserve the logs and follow [RECOVERY.md](docs/RECOVERY.md).
 
 Full details, including the exact write order and what each receipt means:
 [INSTALL.md](docs/INSTALL.md).
 
 ## Troubleshooting and bug reports
 
-Expect a success, failure or "no marker armed" message on the radio screen within about two
-minutes of plugging the stick in. If the install fails, **do not plug the stick in again**; read
-`yafc-install/install.log` on the stick. Every log is in the `yafc-install/` folder at the stick
-root; [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) says what each file holds.
+Expect a success or failure message on the radio screen within about two minutes of plugging the
+stick in. If the install fails, **do not plug the stick in again**; read `yafc-install/install.log`.
+Every log is in `yafc-install/` at the stick root; see [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 The [issue tracker](https://github.com/patubergods/yafc/issues/new/choose) is for bug reports
 only, not support; no reply or fix is promised. If reporting a bug, attach the whole
@@ -75,14 +75,13 @@ No email address is published.
 
 ## Undo
 
-- **Fast:** create `/fs/rwdata/yafc/DISABLE` on the unit (or arm `RUN-YAFC-DISABLE`) and
-  restart SYNC so the library and popup stand down.
-- **Overlay only:** arm `RUN-YAFC-REMOVE-HMI`. It deletes the overlay and leaves the library alone.
-- **Complete:** arm `RUN-YAFC-REMOVE`. It deletes the overlay before restoring the unit's own
-  library if a preserved copy exists. Restart SYNC to reload the stock files.
-- **Recover from interruption:** arm `RUN-YAFC-RECOVER` on a fresh stick after an install or
-  remove was interrupted. It restores the journaled previous state only when every file and
-  record authenticates.
+- **Fast:** create `/fs/rwdata/yafc/DISABLE` on the unit and restart SYNC so the library and
+  popup stand down.
+- **Complete:** insert the uninstall package. It deletes the overlay before restoring the unit's
+  own library if a preserved copy exists. Follow the remove-USB prompt for automatic restart if
+  available; otherwise restart SYNC manually.
+- **Recover from interruption:** preserve the stick and logs. Recovery restores the journaled
+  previous state only when every file and record authenticates; see [RECOVERY.md](docs/RECOVERY.md).
 - **A stuck unit:** a soft reset (hold Power + Seek-Right about ten seconds) restores the boot
   layering. Details in [RECOVERY.md](docs/RECOVERY.md).
 

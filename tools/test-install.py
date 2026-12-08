@@ -4,14 +4,14 @@
 Runs the REAL scripts against a fake /fs/mp tree, with fake mount, umount, cksum
 and the qnx6 image tools on PATH (a layer stack kept in a file). Proves the host
 contracts only: ownership refusals, the journal, write order, rollback, recovery,
-the mount-stack handling, the HMI call order and the marker dispatch. It cannot
+the mount-stack handling, the HMI call order and operation dispatch. It cannot
 prove qnx6, loader or radio behaviour and it never touches a radio.
 
 The fake image mounts expose the files the installer actually wrote, and other
 boot overlays are real tar archives that the installer inspects. The mock refuses
 deletion or replacement of mounted images and scratch deletion while an image is
 mounted. FAKE_KILL=<op>@<signal> signals the worker when a fake tool sees <op>:
-TERM exercises the trap and rollback, KILL a crash that only RUN-YAFC-RECOVER can
+TERM exercises the trap and rollback, KILL a crash that only recover mode can
 resolve. The rig's copy of the installer accepts the invented vendor library as
 the recorded stock build; nothing else in the script is changed.
 
@@ -321,6 +321,29 @@ done
 exec /bin/rm "$@"
 '''
 FAKE_POPUP = '#!/bin/sh\ncat "$2" >> "$FAKE/popups"\n'
+FAKE_SCREEN = r'''#!/usr/bin/env python3
+import os
+from pathlib import Path
+
+status = Path(os.environ["YAFC_SCREEN_STATUS"])
+watch = Path(os.environ["YAFC_SCREEN_TEST_USB"])
+fake = Path(os.environ["FAKE"])
+usb = Path(os.environ["FAKE_USB"])
+os.mkfifo(status)
+with os.fdopen(os.open(status, os.O_RDWR), "r") as fifo:
+    while True:
+        line = fifo.readline().strip()
+        with (fake / "screen.log").open("a") as log:
+            log.write(line + "\n")
+        if line == "REBOOT":
+            receipts = list((usb / "yafc-install").glob("request-*/DONE"))
+            with (fake / "screen.log").open("a") as log:
+                log.write("receipt=" + str(len(receipts) == 1) + "\n")
+        action = os.environ.get("FAKE_SCREEN_ACTION")
+        if ((action == "remove" and line.startswith("YAFC complete.")) or
+                (action == "early" and line == "PROGRESS 10")) and watch.is_dir():
+            watch.rmdir()
+'''
 # A layer named in FAKE_SCRIPT_LAYER provides its own recovery scripts while mounted.
 FAKE_CKSUM = r'''#!/bin/sh
 case "${1-}" in
@@ -393,6 +416,7 @@ class Rig:
         script, n = re.subn(r"^FACTORY=[0-9a-f]{64}$", "FACTORY=" + digest(VENDOR), script, flags=re.M)
         assert n == 1, "installer must define exactly one FACTORY digest"
         (self.usb / "yafc-install.sh").write_bytes(script.encode())
+        (self.usb / "YAFC-VERSION").write_text("0.1.0-beta.10\n")
         shutil.copy2(SRC / "yafc-dispatch.sh", self.usb / "SyncMyMod/autoinstall.sh")
         self.lib.mkdir(parents=True)
         (self.mp / "scripts").mkdir()
@@ -487,9 +511,8 @@ class Rig:
         if self.boot_logo:
             (self.fake / "logo").write_text("")
 
-    def arm(self, name, in_syncmymod=False):
-        d = self.usb / "SyncMyMod" if in_syncmymod else self.usb
-        (d / name).write_text("")
+    def select(self, mode):
+        (self.usb / "yafc-operation").write_text(mode + "\n")
 
     def dispatch(self, **env):
         e = dict(os.environ)
@@ -502,6 +525,10 @@ class Rig:
         e["FAKE"] = self.fake.as_posix()
         e["SLOT_MP"] = self.mp.as_posix()
         e["YAFC_POPUP_TEXT"] = (self.fake / "popup.txt").as_posix()
+        e["YAFC_SCREEN_CMD"] = env.get("YAFC_SCREEN_CMD", (self.fake / "missing-instutility").as_posix())
+        for name in ("YAFC_SCREEN_STATUS", "YAFC_SCREEN_TEST_USB"):
+            if name not in env:
+                e.pop(name, None)
         e["PATH"] = f"{self.fake}:{os.environ['PATH']}"
         (self.fake / "worker.pid").unlink(missing_ok=True)
         (self.fake / "killed").unlink(missing_ok=True)
@@ -512,6 +539,20 @@ class Rig:
         (self.fake / "worker.pid").write_text(str(proc.pid))
         out, err = proc.communicate(timeout=90)
         return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
+    def screen_env(self, action="remove"):
+        screen = self.fake / "instutility"
+        screen.write_text(FAKE_SCREEN)
+        screen.chmod(screen.stat().st_mode | stat.S_IEXEC)
+        watch = self.fake / "observed-usb"
+        watch.mkdir()
+        return {"YAFC_SCREEN_CMD": str(screen), "YAFC_SCREEN_STATUS": str(self.fake / "status"),
+                "YAFC_SCREEN_TEST_USB": str(watch), "FAKE_SCREEN_ACTION": action,
+                "FAKE_USB": str(self.usb)}
+
+    def screen_log(self):
+        p = self.fake / "screen.log"
+        return p.read_text() if p.exists() else ""
+
 
     def ops(self):
         return (self.fake / "ops").read_text().splitlines() if (self.fake / "ops").exists() else []
@@ -603,54 +644,119 @@ def main() -> int:
     with TemporaryDirectory() as t:
         g = Rig(Path(t))
         config = g.ydata / "camera.conf"
+        # The consumer reads the actual FIFO protocol and observes the receipt at REBOOT.
+        g.reset()
+        screen = g.screen_env()
+        g.select("install")
+        r = g.dispatch(**screen)
+        check("screen: verified install sends REBOOT after receipt",
+              r.returncode == 0 and g.done()
+              and "DEV Yet Another Fullscreen Camera v0.1.0-beta.10 - Developed by patubergods" in g.screen_log()
+              and [line for line in g.screen_log().splitlines() if line.startswith("PROGRESS ")]
+              == [f"PROGRESS {n}" for n in (10, 20, 30, 40, 50, 60, 70, 80, 90, 100)]
+              and "REBOOT\nreceipt=True\n" in g.screen_log()
+              and not (g.fake / "status").exists()
+              and not (g.fake / "status.yafc-lock").exists()
+              and not g.popups(), g)
+        g.reset(live=YAFC, preserved=VENDOR, images=(IMG,), owned=True)
+        screen = g.screen_env()
+        g.select("remove")
+        r = g.dispatch(**screen)
+        check("screen: verified removal also reboots only after receipt",
+              r.returncode == 0 and g.done() and "REBOOT\nreceipt=True\n" in g.screen_log()
+              and "Restoring the camera library." in g.screen_log(), g)
 
-        # 1. no marker: nothing at all happens
+        g.reset()
+        screen = g.screen_env()
+        g.select("disable")
+        r = g.dispatch(**screen)
+        check("screen: non-install/remove modes never start the utility",
+              r.returncode == 0 and g.done() and not g.screen_log()
+              and "YAFC disabled" in g.popups(), g)
+
+
+        g.reset(probe="fail")
+        screen = g.screen_env()
+        g.select("install")
+        r = g.dispatch(**screen)
+        check("screen: failed transaction never reboots and uses popup",
+              r.returncode != 0 and g.failed() and "REBOOT" not in g.screen_log()
+              and "ERROR YAFC install failed." in g.screen_log()
+              and "PROGRESS 100" not in g.screen_log()
+              and "failed" in g.popups() and not (g.fake / "status").exists(), g)
+
+        g.reset()
+        screen = g.screen_env("early")
+        g.select("install")
+        r = g.dispatch(**screen)
+        check("screen: removal before receipt never reboots",
+              r.returncode == 0 and g.done() and "REBOOT" not in g.screen_log()
+              and "Restart SYNC" in g.popups(), g)
+
+        g.reset()
+        screen = g.screen_env("stay")
+        g.select("install")
+        r = g.dispatch(**screen)
+        check("screen: USB wait is bounded and falls back without reboot",
+              r.returncode == 0 and g.done() and "REBOOT" not in g.screen_log()
+              and "Restart SYNC" in g.popups() and not (g.fake / "status").exists(), g)
+
+        g.reset()
+        screen = g.screen_env()
+        Path(screen["YAFC_SCREEN_CMD"]).unlink()
+        g.select("install")
+        r = g.dispatch(**screen)
+        check("screen: missing utility keeps manual restart popup",
+              r.returncode == 0 and g.done() and "Restart SYNC" in g.popups()
+              and not g.screen_log(), g)
+
+        g.reset()
+        screen = g.screen_env()
+        (g.fake / "status").write_text("foreign")
+        g.select("install")
+        r = g.dispatch(**screen)
+        check("screen: foreign status is untouched",
+              r.returncode == 0 and g.done() and (g.fake / "status").read_text() == "foreign"
+              and not g.screen_log() and "Restart SYNC" in g.popups(), g)
+
+
+        # Missing or invalid operation descriptors never run the worker.
         g.reset()
         r = g.dispatch()
-        check("1 no marker: nothing done, and the stick says so",
-              r.returncode == 0 and not g.ops() and g.live() == vendor_sha
-              and "no marker" in g.seen(), g)
-        check("1 no marker: an on-screen notice names the seen.log on the stick",
-              "no install or uninstall marker" in g.popups() and "seen.log" in g.popups(), g)
-
-        # 2. two markers: refused
-        g.reset()
-        g.arm("RUN-YAFC-INSTALL")
-        g.arm("RUN-YAFC-DISABLE", in_syncmymod=True)
-        r = g.dispatch()
-        check("2 two markers: refused, nothing run",
+        check("missing descriptor: refused with a notice",
               r.returncode == 1 and not g.ops() and g.live() == vendor_sha
-              and (g.usb / "RUN-YAFC-INSTALL").exists(), g)
-
-        # 2b. an earlier request's .running marker is evidence: never overwritten
+              and "descriptor" in g.seen() and "seen.log" in g.popups(), g)
         g.reset()
-        (g.usb / "RUN-YAFC-INSTALL.running").write_text("20260101T000000-1\n")
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("unknown")
         r = g.dispatch()
-        check("2b earlier .running kept: new request refused, nothing run",
+        check("invalid descriptor: refused", r.returncode == 1 and not g.ops()
+              and "invalid operation" in g.seen(), g)
+        g.reset()
+        (g.usb / "yafc-operation").symlink_to(g.usb / "YAFC-VERSION")
+        r = g.dispatch()
+        check("symlink descriptor: refused", r.returncode == 1 and not g.ops(), g)
+
+        # An unfinished request blocks all operations and retains its evidence.
+        g.reset()
+        g.select("install")
+        (g.usb / "yafc-install").mkdir()
+        state = g.usb / "yafc-install/request.running"
+        state.write_text("20260101T000000-1\n")
+        r = g.dispatch()
+        check("unfinished request: refused and retained",
               r.returncode == 1 and not g.ops() and g.live() == vendor_sha
-              and (g.usb / "RUN-YAFC-INSTALL.running").read_text() == "20260101T000000-1\n"
+              and state.read_text() == "20260101T000000-1\n"
               and "earlier request" in g.seen() and "did not finish" in g.popups(), g)
-
-        # 2d. An interrupted request leaves only RUN-YAFC-*.running: the next plug
-        # must say so instead of "no marker, nothing done".
-        g.reset()
-        rid = "20261129T093414-22921254"
-        (g.usb / "RUN-YAFC-INSTALL.running").write_text(rid + "\n")
-        (g.usb / "yafc-install" / ("request-" + rid)).mkdir(parents=True)
+        g.select("remove")
         r = g.dispatch()
-        check("2d interrupted request, no marker: reported as unfinished, nothing run",
-              r.returncode == 1 and not g.ops() and g.live() == vendor_sha
-              and rid in g.seen() and "did not finish" in g.seen()
-              and "did not finish" in g.popups()
-              and len(list((g.usb / "yafc-install").glob("request-*"))) == 1, g)
+        check("unfinished request blocks another mode", r.returncode == 1 and not g.ops()
+              and state.read_text() == "20260101T000000-1\n", g)
 
-        # 2c. a missing popup tool changes nothing; a missing worker is refused with a notice
         g.reset()
         (g.fake / "utserviceutility").unlink()
         r = g.dispatch()
-        check("2c no marker without utserviceutility: exit 0, still logged, nothing done",
-              r.returncode == 0 and not g.ops() and "no marker" in g.seen(), g)
+        check("missing popup tool: refusal still logged",
+              r.returncode == 1 and not g.ops() and "descriptor" in g.seen(), g)
         g.reset()
         (g.usb / "yafc-install.sh").unlink()
         r = g.dispatch()
@@ -663,7 +769,7 @@ def main() -> int:
         (g.mp / "Version.inf").write_text(
             "Version Number = SYNCGen3.0_3.4.23188_PRODUCT\nVIN = PRIVATE-VALUE\n")
         (g.usb / "YAFC-VERSION").write_text("v0.1.0-beta.7\n")
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         ops = g.ops()
         check("3 install: preserved copy made, new library written, probe passed",
@@ -672,11 +778,11 @@ def main() -> int:
         check("3 install: an on-screen notice says it installed and to restart",
               "YAFC installed" in g.popups() and "Restart SYNC" in g.popups(), g)
         mp_ops = [o for o in ops if o in (f"umount {g.mp}", f"mount -uw {g.mp}")]
-        check("3 install: stack reduced before the write, replayed exactly, marker consumed",
+        check("3 install: stack reduced before the write, replayed exactly, request consumed",
               [o for o in ops if o.startswith("mount -b -r -t qnx6 -o before")] ==
                   [f"mount -b -r -t qnx6 -o before {g.imgdir / d} {g.mp}" for d in OVL]
-              and not (g.usb / "RUN-YAFC-INSTALL").exists()
-              and not (g.usb / "RUN-YAFC-INSTALL.running").exists()
+              and (g.usb / "yafc-operation").read_text() == "install\n"
+              and not (g.usb / "yafc-install/request.running").exists()
               and mp_ops[:3] == [f"umount {g.mp}"] * 2 + [f"mount -uw {g.mp}"]
               and g.stack() == OVL + [BASE], g)
         check("3 fresh install: initializes the exact staged config",
@@ -715,7 +821,7 @@ def main() -> int:
         for kind, reason in (("fail", "did not exit cleanly"), ("notrace", "loader trace"),
                              ("elsewhere", "loader trace"), ("screen", "four imports")):
             g.reset(probe=kind)
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch()
             check(f"4 probe {kind}: rolled back to the exact previous slot, no backup, image or owner",
                   r.returncode == 4 and g.failed() and not g.done() and g.state() == fresh
@@ -726,7 +832,7 @@ def main() -> int:
         check("4 failed receipt is tied to the request and its stage; marker kept with the ID",
               f"request={rid} mode=install stage=loader-probe" in g.request_receipt("FAILED")
               and not g.request_receipt("DONE")
-              and (g.usb / "RUN-YAFC-INSTALL.running").read_text().strip() == rid, g)
+              and (g.usb / "yafc-install/request.running").read_text().strip() == rid, g)
         check("4 diagnostics: probe result and verified rollback persisted",
               "command=loader-probe exit=" in g.last_request().joinpath("install.log").read_text()
               and "rollback: previous state and mount order verified" in g.log()
@@ -737,7 +843,7 @@ def main() -> int:
         g.ydata.mkdir(parents=True, exist_ok=True)
         saved = b"enabled=0\nmode=pass\nfront_view=frontwide\n# keep my settings\n"
         config.write_bytes(saved)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("5 upgrade: preserved copy untouched, slot re-written",
               r.returncode == 0 and g.done() and g.live() == yafc_sha and g.preserved() == vendor_sha, g)
@@ -745,7 +851,7 @@ def main() -> int:
 
         # 6. rehearse: the unit's own bytes through the real path, picture unchanged
         g.reset()
-        g.arm("RUN-YAFC-REHEARSE")
+        g.select("rehearse")
         r = g.dispatch()
         check("6 rehearse: bytes written through the path, content unchanged, nothing owned",
               r.returncode == 0 and g.done() and g.state() == fresh and not g.journal()
@@ -754,7 +860,7 @@ def main() -> int:
 
         # 7. remove
         g.reset(live=YAFC, preserved=VENDOR, owned=True)
-        g.arm("RUN-YAFC-REMOVE")
+        g.select("remove")
         r = g.dispatch()
         check("7 remove: unit's library restored, preserved copy deleted, ownership says stock",
               r.returncode == 0 and g.done() and g.live() == vendor_sha and g.preserved() is None
@@ -762,7 +868,7 @@ def main() -> int:
 
         # 8. disable touches nothing under /fs/mp
         g.reset()
-        g.arm("RUN-YAFC-DISABLE")
+        g.select("disable")
         r = g.dispatch()
         check("8 disable: kill switch written, no mount work, slot untouched",
               r.returncode == 0 and (g.ydata / "DISABLE").is_file() and not g.ops()
@@ -770,7 +876,7 @@ def main() -> int:
 
         # 9. a busy layer: nothing written, and no replay that would reverse precedence
         g.reset(busy=[OVL[1]])
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("9 busy layer: aborts, nothing written, the popped layer is not forced under it",
               r.returncode == 5 and g.failed() and g.state() == fresh and not g.journal()
@@ -781,36 +887,36 @@ def main() -> int:
 
         # 10. base device missing
         g.reset(stack=["/fs/images/overlay_a.img"])
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("10 base device missing: aborts before any write",
               r.returncode == 3 and not g.ops() and g.live() == vendor_sha, g)
 
         # 11. base on top is never unmounted
         g.reset(stack=[BASE] + OVL)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("11 base on top: refused, nothing unmounted", r.returncode == 3 and not g.ops(), g)
 
         # 12. a recovery script changed during the run
         g.reset()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_TAMPER="1")
         check("12 recovery script changed: fails loudly, keeps the marker and the journal",
               r.returncode == 6 and g.failed() and not g.done() and g.journal()
               and "recovery script changed" in g.log() and "journal retained" in g.failed_text()
-              and (g.usb / "RUN-YAFC-INSTALL.running").is_file(), g)
+              and (g.usb / "yafc-install/request.running").is_file(), g)
 
         # 13. no payload staged: refuse before touching anything
         g.reset(payload=False)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("13 no payload: refused with nothing written",
               r.returncode == 3 and g.failed() and not g.ops() and g.live() == vendor_sha, g)
 
         # 14. install with HMI: image built at the expected name only, hashes verified
         g.reset()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         ops = g.ops()
         check("14 install HMI: image built, read back and published",
@@ -875,7 +981,7 @@ def main() -> int:
         stale = dict(STOCK)
         stale["themes/ford-10P-MY20/styles/RVCPopupStyle.qml"] = "Item {\r\n    rvcPopupComponentHeight: 999\r\n}\r\n"
         g.reset(stock=stale)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("15 HMI refused: slot never written, no image, no journal",
               r.returncode == 9 and g.failed() and not g.done() and g.state() == fresh
@@ -892,7 +998,7 @@ def main() -> int:
             "    property bool fullScreenTransparentPopupStacked: false\r\n"
             "    property bool fullScreenTransparentPopupStacked: false\r\n")
         g.reset(stock=dup)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("15b duplicate anchor: refused, slot never written, no image",
               r.returncode == 9 and g.failed() and g.state() == fresh
@@ -900,7 +1006,7 @@ def main() -> int:
 
         # 16. rehearse builds and reads back but never publishes
         g.reset()
-        g.arm("RUN-YAFC-REHEARSE")
+        g.select("rehearse")
         r = g.dispatch()
         check("16 rehearse HMI: built and read back, no image left in /fs/images",
               r.returncode == 0 and g.done() and g.images() == []
@@ -909,7 +1015,7 @@ def main() -> int:
 
         # 17. remove deletes the owned image and restores the library
         g.reset(live=YAFC, preserved=VENDOR, stack=[OVL[0], IMG, OVL[1], BASE], owned=True)
-        g.arm("RUN-YAFC-REMOVE")
+        g.select("remove")
         r = g.dispatch()
         check("17 remove: image deleted, library restored, preserved copy gone",
               r.returncode == 0 and g.done() and g.live() == vendor_sha
@@ -917,14 +1023,14 @@ def main() -> int:
 
         # 18. remove with only the library (no image): clean success
         g.reset(live=YAFC, preserved=VENDOR, owned=True)
-        g.arm("RUN-YAFC-REMOVE")
+        g.select("remove")
         r = g.dispatch()
         check("18 remove, no image: clean success",
               r.returncode == 0 and g.done() and g.live() == vendor_sha and g.images() == [], g)
 
         # 19. an image YAFC did not record is never deleted
         g.reset(images=[IMG])
-        g.arm("RUN-YAFC-REMOVE")
+        g.select("remove")
         r = g.dispatch()
         check("19 remove, unowned image: refused, image and slot untouched",
               r.returncode == 3 and g.failed() and not g.done()
@@ -933,7 +1039,7 @@ def main() -> int:
 
         # 20. remove with nothing owned on the recorded stock slot: verified no-op
         g.reset()
-        g.arm("RUN-YAFC-REMOVE")
+        g.select("remove")
         r = g.dispatch()
         check("20 remove, stock and nothing owned: no-op success",
               r.returncode == 0 and g.done() and g.state() == fresh
@@ -941,14 +1047,14 @@ def main() -> int:
 
         # 20b. an unknown slot without an ownership record is refused, not "removed"
         g.reset(live=YAFC)
-        g.arm("RUN-YAFC-REMOVE")
+        g.select("remove")
         r = g.dispatch()
         check("20b remove, unknown unowned slot: refused, nothing touched",
               r.returncode == 3 and g.failed() and g.live() == yafc_sha and not g.ops(), g)
 
         # 21. remove-hmi deletes only the image; the library is untouched
         g.reset(live=YAFC, preserved=VENDOR, stack=[OVL[0], IMG, OVL[1], BASE], payload=False, owned=True)
-        g.arm("RUN-YAFC-REMOVE-HMI")
+        g.select("remove-hmi")
         r = g.dispatch()
         check("21 remove-hmi: image gone, library and preserved copy untouched",
               r.returncode == 0 and g.done() and g.images() == []
@@ -959,7 +1065,7 @@ def main() -> int:
         # 22. another overlay image is never touched
         other = "overlay_00--other.img"
         g.reset(live=YAFC, preserved=VENDOR, images=[other, IMG], owned=True)
-        g.arm("RUN-YAFC-REMOVE")
+        g.select("remove")
         r = g.dispatch()
         check("22 remove: another overlay image is never touched",
               r.returncode == 0 and g.done() and g.images() == [other]
@@ -967,7 +1073,7 @@ def main() -> int:
 
         # 23. recovery scripts unchanged after an HMI install
         g.reset()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("23 HMI install: recovery scripts unchanged",
               r.returncode == 0 and g.done()
@@ -977,7 +1083,7 @@ def main() -> int:
         g.reset()
         shutil.rmtree(g.usb / "yafc-payload/hmi")
         (g.usb / "yafc-payload/hmi").mkdir()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("24 empty HMI set: refused, slot never written, no image",
               r.returncode == 9 and g.failed() and g.state() == fresh
@@ -985,7 +1091,7 @@ def main() -> int:
 
         # 25. a legacy .old backup is not a boot image and not recorded: left alone
         g.reset(live=YAFC, preserved=VENDOR, images=[IMG, IMG + ".old"], owned=True)
-        g.arm("RUN-YAFC-REMOVE-HMI")
+        g.select("remove-hmi")
         r = g.dispatch()
         check("25 remove-hmi: owned image gone, unrecorded .old untouched, library untouched",
               r.returncode == 0 and g.done() and g.images() == [IMG + ".old"]
@@ -994,7 +1100,7 @@ def main() -> int:
 
         # 26. the current view mailbox fragment set is what the installer stages
         g.reset()
-        g.arm("RUN-YAFC-REHEARSE")
+        g.select("rehearse")
         r = g.dispatch()
         staged = g.usb / "yafc-payload/hmi"
         check("26 current HMI set: popup fragments staged, legacy panel set absent",
@@ -1006,7 +1112,7 @@ def main() -> int:
         mounted = [OVL[0], IMG, OVL[1], BASE]
         old = OLD_IMAGE.decode()
         g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_REPLACE_OLD=old)
         check("27 upgrade: builds from stock, atomically replaces owned image, replays exact stack",
               r.returncode == 0 and g.done() and g.stack() == mounted
@@ -1016,26 +1122,27 @@ def main() -> int:
         for fault, code in (("FAKE_PUBLISH_FAIL", 12), ("FAKE_PUBLISH_CORRUPT", 10)):
             g.reset(live=PREVIOUS, preserved=VENDOR, stack=mounted, owned=True)
             before = g.state()
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch(FAKE_REPLACE_OLD=old, **{fault: "1"})
             check(f"28 {fault}: exact previous slot, image and stack, staging cleaned, marker kept",
                   r.returncode == code and g.failed() and not g.done() and g.stack() == mounted
                   and g.state() == before and g.images() == [IMG] and not g.journal()
                   and (g.imgdir / IMG).read_bytes() == OLD_IMAGE
-                  and (g.usb / "RUN-YAFC-INSTALL.running").is_file()
+                  and (g.usb / "yafc-install/request.running").is_file()
                   and (fault != "FAKE_PUBLISH_CORRUPT" or not any(op.startswith("publish ") for op in g.ops()))
                   and (fault != "FAKE_PUBLISH_FAIL" or "rolled back" in g.failed_text()), g)
 
         # 28b. published bytes that are neither previous nor planned: journal kept, recovery refuses
         g.reset(live=PREVIOUS, preserved=VENDOR, stack=mounted, owned=True)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_PUBLISH_CORRUPT_AFTER="1")
         damaged = g.image()
         check("28b corrupted after rename: fails closed with the journal retained",
               r.returncode == 12 and g.failed() and g.journal()
               and "journal retained" in g.failed_text() and damaged not in (old_sha, None), g)
         g.reboot()
-        g.arm("RUN-YAFC-RECOVER")
+        (g.usb / "yafc-install/request.running").unlink()
+        g.select("recover")
         n = len(g.ops())
         r = g.dispatch()
         check("28b recover with an unknown image: refused, nothing changed, journal kept",
@@ -1046,7 +1153,7 @@ def main() -> int:
                           for o in g.ops()[n:]), g)
 
         g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True)
-        g.arm("RUN-YAFC-REHEARSE")
+        g.select("rehearse")
         r = g.dispatch()
         check("29 rehearsal over existing install leaves slot, configuration and mounted image intact",
               r.returncode == 0 and g.done() and g.stack() == mounted and g.live() == yafc_sha
@@ -1056,17 +1163,17 @@ def main() -> int:
         for mode in ("REMOVE-HMI", "REMOVE"):
             g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True)
             before = g.state()
-            g.arm("RUN-YAFC-" + mode)
+            g.select(mode.lower())
             r = g.dispatch(FAKE_DELETE_FAIL=IMG)
             check(f"30 {mode} failure deleting the image: exact stack, image and library rolled back",
                   r.returncode == 12 and g.failed() and not g.done() and g.stack() == mounted
                   and g.state() == before and not g.journal()
                   and "cannot delete" in g.failed_text() and "rolled back" in g.failed_text()
-                  and (g.usb / f"RUN-YAFC-{mode}.running").is_file(), g)
+                  and (g.usb / "yafc-install/request.running").is_file(), g)
 
         for fault in ("FAKE_MKFS_FAIL", "FAKE_READBACK_CORRUPT"):
             g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True)
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch(**{fault: "1"})
             check(f"31 {fault}: build error survives cleanup, exact stack and old image restored",
                   r.returncode == 10 and g.failed() and not g.done() and g.stack() == mounted
@@ -1076,7 +1183,7 @@ def main() -> int:
                   and "HMI image build or read-back failed" in g.failed_text(), g)
 
         g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_READBACK_CORRUPT="1", FAKE_BUILD_BUSY="ro")
         check("32 busy read-back mount: refuses scratch deletion and reports original failure",
               r.returncode == 10 and g.failed() and not g.done() and g.stack() == mounted
@@ -1086,7 +1193,7 @@ def main() -> int:
 
         g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True)
         (g.usb / "yafc-payload/hmi/popup-1-state.fragment").unlink()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("33 incomplete nonempty set: missing state rejected before any image build",
               r.returncode == 9 and g.failed() and not g.done() and g.stack() == mounted
@@ -1100,7 +1207,7 @@ def main() -> int:
             g.reset()
             icon = g.usb / "yafc-payload/hmi/icons/day/50x50/parkingfeatures/icon_hero_view_active.png"
             mutate(icon)
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch()
             check(f"33b Hero icon {label}: refused before any image build or slot write",
                   r.returncode == 9 and g.failed() and not g.done() and g.state() == fresh
@@ -1110,7 +1217,7 @@ def main() -> int:
 
         g.reset()
         (g.usb / "yafc-payload/camera.conf").unlink()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("34 fresh install without defaults: refuses before writing slot or HMI image",
               r.returncode == 4 and g.failed() and not g.done() and g.stack() == OVL + [BASE]
@@ -1120,15 +1227,15 @@ def main() -> int:
         # 35. remount failure after a removal: rolled back bytes, journal kept, recover finishes
         g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True)
         before = g.state()
-        g.arm("RUN-YAFC-REMOVE-HMI")
+        g.select("remove-hmi")
         r = g.dispatch(FAKE_REPLAY_FAIL=OVL[0] + ":2")
         check("35 remount failure after removal: reports failure, not DONE, journal retained",
               r.returncode == 5 and g.failed() and not g.done() and g.journal()
               and g.state() == before and g.stack() == [BASE]
               and "cannot restore the exact" in g.failed_text(), g)
         g.reboot()
-        (g.usb / "RUN-YAFC-REMOVE-HMI.running").unlink()
-        g.arm("RUN-YAFC-RECOVER")
+        (g.usb / "yafc-install/request.running").unlink()
+        g.select("recover")
         r = g.dispatch()
         check("35 recover after restart: previous state verified, journal settled",
               r.returncode == 0 and g.done() and not g.journal() and g.state() == before
@@ -1140,14 +1247,14 @@ def main() -> int:
 
         g.reset()
         (g.fake / "rw").touch()
-        g.arm("RUN-YAFC-REHEARSE")
+        g.select("rehearse")
         r = g.dispatch()
         check("36 original writable base remains writable and exact layers replay",
               r.returncode == 0 and g.done() and (g.fake / "rw").exists() and g.stack() == OVL + [BASE]
               and not any(op.startswith(("mount -uw ", "mount -ur ")) for op in g.ops()), g)
 
         g.reset()
-        g.arm("RUN-YAFC-REHEARSE")
+        g.select("rehearse")
         r = g.dispatch(FAKE_BARE_MOUNT="1")
         check("36 captured bare mount format: base is made writable then restored read-only",
               r.returncode == 0 and g.done() and not (g.fake / "rw").exists()
@@ -1156,7 +1263,7 @@ def main() -> int:
 
         g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True)
         before = g.state()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_RO_FAIL="1")
         check("36 failed read-only remount: no image publication or success receipt, journal kept",
               r.returncode == 4 and g.failed() and not g.done() and g.journal()
@@ -1164,8 +1271,8 @@ def main() -> int:
               and "mount -ur failed" in g.failed_text() and "journal retained" in g.failed_text()
               and not any(op.startswith("publish ") for op in g.ops()), g)
         g.reboot()
-        (g.usb / "RUN-YAFC-INSTALL.running").unlink()
-        g.arm("RUN-YAFC-RECOVER")
+        (g.usb / "yafc-install/request.running").unlink()
+        g.select("recover")
         r = g.dispatch()
         check("36 recover after restart settles the verified journal",
               r.returncode == 0 and g.done() and not g.journal() and g.state() == before, g)
@@ -1187,7 +1294,7 @@ def main() -> int:
                 after()
             lib_before = {p.name: (p.read_bytes() if p.is_file() else None) for p in g.lib.iterdir()}
             img_before = {p.name: p.read_bytes() for p in g.imgdir.iterdir()}
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch()
             check(f"38 {label}: install refused, nothing touched",
                   r.returncode == 3 and g.failed() and not g.done() and not g.ops()
@@ -1213,7 +1320,7 @@ def main() -> int:
             "Version Number = SYNCGen3.0_3.4.23188_PRODUCT PRIVATE-VALUE\n")
         (g.usb / "YAFC-VERSION").write_text("v1\nPRIVATE-VALUE\n")
         (g.fake / "extra").write_text("/dev/private on /private/PRIVATE-VALUE type qnx6 (ro)\n")
-        g.arm("RUN-YAFC-REMOVE")
+        g.select("remove")
         r = g.dispatch()
         log = g.last_request().joinpath("install.log").read_text()
         check("38 diagnostics: malformed version and unrelated mounts never leak",
@@ -1223,7 +1330,7 @@ def main() -> int:
         # 47. Johan's exact unowned stock/stock duplicate: rename Old to Old2,
         # then make a fresh verified factory backup at Old before the transaction.
         g.reset(preserved=VENDOR)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         legacy = g.lib / "libRCN_DiagnosticsOld2.so"
         log = g.last_request().joinpath("install.log").read_text()
@@ -1239,7 +1346,7 @@ def main() -> int:
         # Old and removes only the newly created Old2; it never adopts unknown bytes.
         g.reset(preserved=VENDOR)
         before = {p.name: p.read_bytes() for p in g.lib.iterdir()}
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_BACKUP_FAIL="1")
         check("48 legacy rename then backup failure: exact pre-rename state restored",
               r.returncode == 4 and g.failed() and not g.done()
@@ -1253,7 +1360,7 @@ def main() -> int:
         # rename is undone from the authenticated pre-rename intent.
         g.reset(preserved=VENDOR)
         before = {p.name: p.read_bytes() for p in g.lib.iterdir()}
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_JOURNAL_FAIL="1")
         check("48b prejournal failure after rename: original Old restored, Old2 removed",
               r.returncode == 4 and g.failed() and not g.done()
@@ -1266,7 +1373,7 @@ def main() -> int:
         # 49. KILL after the actual rename but before the in-memory flag:
         # the persisted intent authenticates Old2 and RECOVER restores Old.
         g.reset(preserved=VENDOR)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_KILL="legacy-renamed@KILL")
         check("49 legacy crash: authenticated intent retains Old2, no outcome receipt",
               r.returncode == -signal.SIGKILL and not g.journal() and not g.done() and not g.failed()
@@ -1274,8 +1381,8 @@ def main() -> int:
               and not (g.lib / "libRCN_DiagnosticsOld.so").exists()
               and len(list(g.ydata.glob(".installer-legacy.*"))) == 1, g)
         g.reboot()
-        (g.usb / "RUN-YAFC-INSTALL.running").unlink()
-        g.arm("RUN-YAFC-RECOVER")
+        (g.usb / "yafc-install/request.running").unlink()
+        g.select("recover")
         r = g.dispatch()
         check("49 legacy recover: renamed bytes restored to Old, new Old2 removed",
               r.returncode == 0 and g.done()
@@ -1293,7 +1400,7 @@ def main() -> int:
             if old2 is not None:
                 (g.lib / "libRCN_DiagnosticsOld2.so").write_bytes(old2)
             lib_before = {p.name: p.read_bytes() for p in g.lib.iterdir()}
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch()
             check(f"50 {label}: refused without rename, deletion or replacement",
                   r.returncode == 3 and g.failed() and not g.done() and not g.ops()
@@ -1308,7 +1415,7 @@ def main() -> int:
         unrelated = b"UNRELATED-owned-Old2"
         (g.lib / "libRCN_DiagnosticsOld2.so").write_bytes(unrelated)
         owner = g.owner()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("51 owned non-regression: strict record check refuses unrelated Old2 untouched",
               r.returncode == 3 and g.failed() and not g.done() and not g.ops()
@@ -1326,7 +1433,7 @@ def main() -> int:
                             ("overlay_icons.img",
                              "fordhmi/qml/themes/ford-10P-MY20/icons/day/50x50/parkingfeatures/icon_hero_view_active.png")):
             g.reset(images=[victim], overlays={victim: {rel: "shadow\n"}})
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch()
             check(f"39 {victim} shadows {rel}: refused, nothing written, layer order restored",
                   r.returncode == 3 and g.failed() and g.state() == fresh and not g.journal()
@@ -1349,13 +1456,13 @@ def main() -> int:
         )
         for op, phase in points:
             g.reset()
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch(FAKE_KILL=op + "@TERM")
             check(f"40 TERM during {phase}: previous state exact, stack exact, no journal",
                   r.returncode == 5 and g.failed() and not g.done() and g.state() == fresh
                   and not g.journal() and g.stack() == OVL + [BASE] and g.images() == []
                   and f"interrupted at {phase}" in g.failed_text()
-                  and (g.usb / "RUN-YAFC-INSTALL.running").is_file()
+                  and (g.usb / "yafc-install/request.running").is_file()
                   and not (g.fake / "scratch").exists() and not (g.fake / "scratch.lock").exists(), g)
 
         # 41. KILL (a crash) at each phase after the journal: recover restores the exact state
@@ -1370,29 +1477,29 @@ def main() -> int:
         )
         for op, journaled in kills:
             g.reset()
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch(FAKE_KILL=op + "@KILL")
             check(f"41 KILL at '{op}': no receipt claims an outcome, journal {'kept' if journaled else 'absent'}",
                   r.returncode == -signal.SIGKILL and not g.done() and not g.failed()
                   and g.journal() == journaled
-                  and (g.usb / "RUN-YAFC-INSTALL.running").is_file(), g)
+                  and (g.usb / "yafc-install/request.running").is_file(), g)
             g.reboot()
             if journaled:
-                (g.usb / "RUN-YAFC-INSTALL.running").unlink(missing_ok=True)
-                g.arm("RUN-YAFC-INSTALL")
+                (g.usb / "yafc-install/request.running").unlink(missing_ok=True)
+                g.select("install")
                 r = g.dispatch()
                 check(f"41 KILL at '{op}': a pending journal refuses a new install",
                       r.returncode == 3 and "pending transaction" in g.request_receipt("FAILED")
                       and g.journal(), g)
-                (g.usb / "RUN-YAFC-INSTALL.running").unlink(missing_ok=True)
-                g.arm("RUN-YAFC-RECOVER")
+                (g.usb / "yafc-install/request.running").unlink(missing_ok=True)
+                g.select("recover")
                 r = g.dispatch()
                 check(f"41 KILL at '{op}': recover restores the exact previous state",
                       r.returncode == 0 and "operation verified" in g.request_receipt("DONE")
                       and g.state() == fresh and not g.journal() and g.stack() == OVL + [BASE]
-                      and not (g.usb / "RUN-YAFC-RECOVER.running").exists(), g)
-            (g.usb / "RUN-YAFC-INSTALL.running").unlink(missing_ok=True)
-            g.arm("RUN-YAFC-INSTALL")
+                      and not (g.usb / "yafc-install/request.running").exists(), g)
+            (g.usb / "yafc-install/request.running").unlink(missing_ok=True)
+            g.select("install")
             r = g.dispatch()
             check(f"41 KILL at '{op}': stale temporary files do not block the retry",
                   r.returncode == 0 and "operation verified" in g.request_receipt("DONE")
@@ -1400,7 +1507,7 @@ def main() -> int:
 
         # 42. recover refuses what it cannot authenticate and keeps the journal
         g.reset()
-        g.arm("RUN-YAFC-RECOVER")
+        g.select("recover")
         r = g.dispatch()
         check("42 recover without a journal: refused, nothing touched",
               r.returncode == 3 and "no pending" in g.failed_text() and g.state() == fresh
@@ -1410,13 +1517,13 @@ def main() -> int:
                 ("journal record altered", lambda: (g.ydata / "installer-pending/before").write_text("x\n")),
                 ("journal copy altered", lambda: (g.ydata / "installer-pending/slot").write_bytes(b"other"))):
             g.reset()
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             g.dispatch(FAKE_KILL="probe DL_DEBUG@KILL")
             g.reboot()
             damage()
             state = g.state()
-            (g.usb / "RUN-YAFC-INSTALL.running").unlink()
-            g.arm("RUN-YAFC-RECOVER")
+            (g.usb / "yafc-install/request.running").unlink()
+            g.select("recover")
             n = len(g.ops())
             r = g.dispatch()
             check(f"42 recover with {label}: refused, nothing changed, journal kept",
@@ -1424,16 +1531,16 @@ def main() -> int:
                   and "recovery refused" in g.request_receipt("FAILED")
                   and not any(o.startswith(("mount -uw", f"umount {g.mp}", "delete", "publish", "rename"))
                               for o in g.ops()[n:])
-                  and (g.usb / "RUN-YAFC-RECOVER.running").is_file(), g)
+                  and (g.usb / "yafc-install/request.running").is_file(), g)
 
         # 44. recovery scripts are compared on the same layer list before and after
         g.reset()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_SCRIPT_LAYER=OVL[0])
         check("44 install with an overlay that provides recovery scripts: same layering, success",
               r.returncode == 0 and g.done(), g)
         g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True)
-        g.arm("RUN-YAFC-REMOVE-HMI")
+        g.select("remove-hmi")
         r = g.dispatch(FAKE_SCRIPT_LAYER=IMG)
         check("44 remove-hmi of a layer that shadows scripts: baseline is the post-removal layering",
               r.returncode == 0 and g.done() and g.image() is None and g.stack() == OVL + [BASE], g)
@@ -1444,7 +1551,7 @@ def main() -> int:
         (g.lib / ".yafc-slot.20250101T000000-7.new").write_bytes(b"partial")
         (g.imgdir / ".yafc-build.20250101T000000-7.img").write_bytes(b"partial")
         (g.ydata / ".installer-plan.20250101T000000-7").mkdir()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("45 stale temporaries: install succeeds and leaves them untouched",
               r.returncode == 0 and g.done() and g.live() == yafc_sha
@@ -1457,7 +1564,7 @@ def main() -> int:
         logo_dir = f"{g.mp}/resources/station_logo/Logo"
         logo_mount = ("mount -b -r -t qnx6 -o snapshot=0,noatime "
                       f"{g.imgdir}/station_logos.img {logo_dir}")
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         ops = g.ops()
         pops = [i for i, o in enumerate(ops) if o == f"umount {g.mp}"]
@@ -1470,7 +1577,7 @@ def main() -> int:
               and g.logo() and g.stack() == OVL + [BASE], g)
 
         g.reset(live=YAFC, preserved=VENDOR, stack=mounted, owned=True, logo=True)
-        g.arm("RUN-YAFC-REMOVE")
+        g.select("remove")
         r = g.dispatch()
         check("46 logo unit remove: stock library back, stack and logo restored",
               r.returncode == 0 and g.done() and g.live() == vendor_sha
@@ -1479,7 +1586,7 @@ def main() -> int:
         old_text = OLD_IMAGE.decode()
         g.reset(live=PREVIOUS, preserved=VENDOR, stack=mounted, owned=True, logo=True)
         before = g.state()
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch(FAKE_REPLACE_OLD=old_text, FAKE_PUBLISH_FAIL="1")
         check("46 logo unit failed publish: rolled back, stack and logo restored",
               r.returncode == 12 and g.failed() and not g.done() and g.state() == before
@@ -1487,13 +1594,13 @@ def main() -> int:
 
         # A crash leaves only the base mounted and the logo unmounted; the journal knows better.
         g.reset(logo=True)
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         g.dispatch(FAKE_KILL="publish @KILL")
         g.reboot()
         (g.fake / "logo").unlink()
         (g.fake / "stack").write_text(BASE + "\n")
-        (g.usb / "RUN-YAFC-INSTALL.running").unlink()
-        g.arm("RUN-YAFC-RECOVER")
+        (g.usb / "yafc-install/request.running").unlink()
+        g.select("recover")
         r = g.dispatch()
         check("46 logo unit recover after a crash: the journal restores the layers and the logo",
               r.returncode == 0 and g.done() and g.state() == fresh and not g.journal()
@@ -1505,7 +1612,7 @@ def main() -> int:
                 ("a writable logo mount", f"{g.imgdir}/station_logos.img on {logo_dir} type qnx6 (rw)")):
             g.reset()
             (g.fake / "extra").write_text(line + "\n")
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch()
             check(f"46 {label}: refused, nothing touched, the mount table is in the log",
                   r.returncode == 3 and g.failed() and not g.done() and not g.ops() and g.state() == fresh
@@ -1514,23 +1621,34 @@ def main() -> int:
 
         for other in ("/dev/hd0t177", "/dev/hd1t12"):
             g.reset(base=other)
-            g.arm("RUN-YAFC-INSTALL")
+            g.select("install")
             r = g.dispatch()
             check(f"46 base {other}: detected, install succeeds, stack restored",
                   r.returncode == 0 and g.done() and g.live() == yafc_sha and g.stack() == OVL + [other]
                   and g.image() is not None, g)
             g.reset(live=YAFC, preserved=VENDOR, stack=[OVL[0], IMG, OVL[1], other], owned=True, base=other)
-            g.arm("RUN-YAFC-REMOVE")
+            g.select("remove")
             r = g.dispatch()
             check(f"46 base {other}: remove restores the stack",
                   r.returncode == 0 and g.done() and g.live() == vendor_sha and g.stack() == OVL + [other], g)
 
         g.reset(stack=OVL + ["/dev/hd0t177", BASE])
-        g.arm("RUN-YAFC-INSTALL")
+        g.select("install")
         r = g.dispatch()
         check("46 two hd partitions at the mountpoint: no base guessed, refused with the table logged",
               r.returncode == 3 and g.failed() and not g.ops() and "base device: not found" in g.log()
               and "/dev/hd0t177 on" in g.log(), g)
+
+        g.reset()
+        g.select("install")
+        first = g.dispatch()
+        first_receipt = g.request_receipt("DONE")
+        second = g.dispatch()
+        check("successful install runs again on reinsertion without changing the descriptor",
+              first.returncode == 0 and second.returncode == 0
+              and g.request_receipt("DONE") != first_receipt
+              and len(list((g.usb / "yafc-install").glob("request-*"))) == 2
+              and not (g.usb / "yafc-install/request.running").exists(), g)
 
         project = g.root / "package-source"
         for dst in ("tools", "installer", "payload"):
@@ -1543,16 +1661,16 @@ def main() -> int:
         lib = bin_dir / "libyafc.so"
         stick = g.root / "package-stick"
         lib.write_bytes(b"\x7fELF\x00stale\x00/fs/tmpfs/yafc-view\x00")
-        cmd = ["dash", str(project / "tools/make-usb.sh"), str(stick)]
+        cmd = ["dash", str(project / "tools/make-usb.sh"), str(stick), "install"]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
         check("37 packaging rejects stale binary before touching the stick",
               r.returncode != 0 and "lacks the HMI mailbox" in r.stderr and not stick.exists())
         rebuilt = b"\x7fELF\x00/fs/tmpfs/yafc-view\x00/fs/tmpfs/yafc-session\x00/fs/tmpfs/yafc-ready\x00"
         lib.write_bytes(rebuilt)
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-        check("37 packaging accepts the mailbox-capable artifact and stages its bytes unarmed",
+        check("37 packaging accepts the mailbox-capable artifact and stages its operation",
               r.returncode == 0 and (stick / "yafc-payload/libyafc.so").read_bytes() == rebuilt
-              and not list(stick.glob("RUN-YAFC-*")))
+              and (stick / "yafc-operation").read_text() == "install\n")
 
     print("\n%s" % ("ALL PASS" if not fails else f"{fails} FAILED"))
     return 1 if fails else 0
