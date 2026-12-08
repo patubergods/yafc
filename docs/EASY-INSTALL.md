@@ -63,8 +63,9 @@ Get the install and uninstall zip for the same version from
    `yafc-operation` and `START-HERE.txt`. No marker is needed. Wait for copying to finish, then
    safely eject the drive before unplugging it.
 2. Park the car, switch the ignition on and wait for SYNC to finish starting.
-3. Plug the drive in and **leave it alone** while work is in progress. An optional FMods screen
-   may show progress. Do not remove the drive until a remove-USB prompt or a terminal message.
+3. Plug the drive in. The FMods installer status screen should appear within about two
+   minutes. If it cannot open, YAFC uses a popup for the result instead. Leave the drive
+   connected until a remove-USB prompt or a success or failure message.
 4. On a successful install, if the screen asks you to remove the USB drive, pull it; SYNC can
    restart automatically after the pull. If the screen is unavailable, use the success popup
    and restart SYNC manually: hold **Power + Seek-Right** for about 10 seconds. Failure never
