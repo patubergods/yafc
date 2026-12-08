@@ -5,6 +5,11 @@ mods; anything before the split is not part of this repository.
 
 ## Unreleased
 
+- Install and uninstall packages now select their operation without an arm marker. Each
+  successful insertion can be repeated; failed or interrupted requests retain internal state
+  and refuse repeats. Request diagnostics and authenticated rollback remain available. This
+  package behavior is **UNPROVEN** on a radio.
+
 - Add optional FMods progress for normal install and uninstall, with release title, developer
   credit, phase milestones and an error notice. After verified success and a persisted receipt,
   the screen prompts for USB removal and can restart SYNC after the actual drive is removed.

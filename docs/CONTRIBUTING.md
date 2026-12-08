@@ -27,7 +27,8 @@ the exact commands and results, risk and undo, docs, follow-ups), and update the
    label without the observation behind it.
 6. **Keep the interface between the library and the HMI in the configuration file.** One file,
    three consumers ([CAMERA-PIPELINE.md](CAMERA-PIPELINE.md)).
-7. One marker at a time, and a fresh yes from the owner of the vehicle before anything runs on it.
+7. Obtain a fresh yes from the vehicle owner before any operation runs on it. Package insertion
+   starts the selected operation, including on reinsertion after a successful request.
 
 ## Working on the library
 

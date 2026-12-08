@@ -20,6 +20,9 @@ obscure or interrupt it. Install only while parked and at your own risk. Keep th
 
 If beta.9 is working, you do not need to reinstall.
 
+The marker-free instructions below describe the unreleased source tree. The published beta.10
+ZIPs retain their original marker-based instructions; follow the `START-HERE.txt` in that ZIP.
+
 ## Before you begin
 
 Check every line. If one is missing, stop.
@@ -57,8 +60,8 @@ Get the install and uninstall zip for the same version from
    - **Mac:** Double-click the zip, then copy the extracted contents.
 
    The drive should contain `SyncMyMod`, `yafc-install.sh`, `yafc-payload`, `tools`,
-   `START-HERE.txt` and `RUN-YAFC-INSTALL`. Wait for copying to finish, then safely eject the
-   drive before unplugging it.
+   `yafc-operation` and `START-HERE.txt`. No marker is needed. Wait for copying to finish, then
+   safely eject the drive before unplugging it.
 2. Park the car, switch the ignition on and wait for SYNC to finish starting.
 3. Plug the drive in and **leave it alone** while work is in progress. An optional FMods screen
    may show progress. Do not remove the drive until a remove-USB prompt or a terminal message.
@@ -93,44 +96,36 @@ Everything is in the folder `yafc-install/` at the root of the USB drive:
 - `install.log` - the full timestamped log of every run.
 - `request-<ID>/` - one folder per run, with its own `install.log`, `probe.out`, `probe.err`,
   and `DONE` or `FAILED`.
-- `seen.log` - one line per plug-in, including when nothing was armed or a request was refused.
+- `seen.log` - dispatcher diagnostics, including refused requests.
 
-`stick seen; no marker, nothing done` in `seen.log` means the drive was noticed but no marker was
-armed, so nothing changed. The install marker is used up after a success, so plugging the same
-drive in again does nothing until you arm a marker again: copy a fresh install zip to the drive.
+Each insertion of a successfully completed install drive starts a new install request. Remove the
+drive when prompted and do not reinsert it unless you intend to run the install again.
 
 ## If it fails
 
-**Do not re-plug the drive again and again.** A request is one-shot. Before the installer starts,
-the marker is renamed to `RUN-YAFC-INSTALL.running`, and it is deleted only when the installer
-succeeded. A failed stick keeps the `.running` file, so every later insertion does nothing at all.
-That is deliberate: it stops a half-finished install from being repeated on every plug.
+**Do not re-plug the drive again and again.** A failed or interrupted request leaves internal
+request state on the drive. The dispatcher refuses further runs on that drive to prevent a
+half-finished install from repeating. Preserve the entire `yafc-install/` folder and read the
+matching `install.log`. Do not delete the state or use a fresh drive to bypass a pending journal.
 
-So after a failure: read `install.log` and do not re-plug. Most failures leave the slot
-untouched, but if the failure happened after the slot was written and before the journal was
-settled, the previous library bytes may be the journaled ones. To check, arm
-`RUN-YAFC-RECOVER` on a fresh stick. The recover mode restores the journaled previous state only
-when every file and record authenticates; it refuses otherwise.
-
-To try again from the start, delete `RUN-YAFC-INSTALL.running` from the drive (or unzip a fresh
-copy) and start over at step 1. If the radio is not behaving, a soft reset — hold **Power +
-Seek-Right** for about 10 seconds — restores the boot layering.
+If the unit is not behaving, a soft reset — hold **Power + Seek-Right** for about 10 seconds —
+restores the boot layering, not necessarily the previous files. Follow [RECOVERY.md](RECOVERY.md)
+to authenticate and restore a pending transaction before any retry.
 
 ## Uninstall
 
 Repeat the install steps with `YAFC-<version>-uninstall.zip` on a clean drive, not over the
-install files. Look for `RUN-YAFC-REMOVE` instead of `RUN-YAFC-INSTALL`. The uninstall deletes
-the HMI overlay and, if the preserved copy of the car's own library exists, restores the
-library and removes that copy. On success, follow the remove-USB prompt for automatic restart
-if available, or use the success popup and restart manually. Confirm the matching `DONE` receipt.
-To remove only the overlay and keep the library, use `RUN-YAFC-REMOVE-HMI`. If a
-remove was interrupted, use `RUN-YAFC-RECOVER` on a fresh stick to restore the journaled state.
+install files. The uninstall package selects removal automatically. It deletes the HMI overlay
+and, if the preserved copy of the car's own library exists, restores the library and removes that
+copy. On success, follow the remove-USB prompt for automatic restart if available, or use the
+success popup and restart manually. Confirm the matching `DONE` receipt. Reinserting the drive
+starts another uninstall request. For an interrupted removal, see [RECOVERY.md](RECOVERY.md).
 
 ## If the picture is wrong and you want it back now
 
-Use the uninstall file. The kill switch also turns YAFC off without removing it. Arm
-`RUN-YAFC-DISABLE` or create `/fs/rwdata/yafc/DISABLE` in the jailbreak's shell, then restart
-SYNC. See [RECOVERY.md](RECOVERY.md) for details and overlay-only removal.
+Use the uninstall file. The kill switch also turns YAFC off without removing it. Create
+`/fs/rwdata/yafc/DISABLE` in the jailbreak's shell, then restart SYNC.
+See [RECOVERY.md](RECOVERY.md) for details and overlay-only removal.
 
 ## Questions
 

@@ -63,12 +63,12 @@ binaries use, and its four imports must all be `JUMP_SLOT`s.
 ## The USB tooling
 
 ```
-sh tools/make-usb.sh <mount-point>
+sh tools/make-usb.sh <mount-point> install
 ```
 
-It copies the built artefacts into the stick layout, writes `yafc-payload/SHA256SUMS`
-(library, probe, configuration, fragments and Hero icons), and refuses to touch a
-directory it does not own or a stick that still has a `RUN-YAFC-*` marker.
+It copies the built artefacts into the stick layout and writes `yafc-payload/SHA256SUMS`
+(library, probe, configuration, fragments and Hero icons). The second argument selects the
+operation; see [INSTALL.md](INSTALL.md) for all modes. Insertion starts that operation.
 
 ## See also
 

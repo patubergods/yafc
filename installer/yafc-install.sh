@@ -3,8 +3,8 @@
 # preserved copy of the unit's OWN library beside it so every other process that
 # uses that slot keeps working, and publish the HMI edits as a small overlay image.
 #
-# RUN ON THE UNIT from the marker dispatcher:
-#   sh yafc-install.sh <usb-root> <mode> <running-marker>
+# RUN ON THE UNIT from the dispatcher:
+#   sh yafc-install.sh <usb-root> <mode> <request-state>
 #
 #   install    build and read back the HMI image from the unit's own QML files
 #              plus YAFC's Hero icon artwork, journal the exact previous slot,
@@ -36,9 +36,9 @@ LC_ALL=C
 export PATH LD_LIBRARY_PATH LC_ALL
 unalias -a 2>/dev/null || true
 
-USB=${1:?usage: yafc-install.sh USB MODE MARKER}
+USB=${1:?usage: yafc-install.sh USB MODE STATE}
 MODE=${2:?missing mode}
-MARKER=${3:?missing marker}
+STATE=${3:?missing request state}
 M=$USB/yafc-payload
 REPORT=$USB/yafc-install
 MP=${YAFC_MP:-/fs/mp}
@@ -89,11 +89,11 @@ sync3() { sync && sync && sync; }
 sums() { for f in $RECOVERY; do cksum "$MP/scripts/$f" || return 1; done; }
 
 # --- request and receipts ----------------------------------------------------
-# The dispatcher writes a request ID into the .running marker and creates the
+# The dispatcher writes a request ID into the running state and creates the
 # per-request report directory. Every receipt line names the request, the mode
 # and the stage it was written at, so an old receipt cannot pass for this one.
-plain "$MARKER" || { echo "missing plain running marker" >&2; exit 3; }
-REQUEST=$(cat "$MARKER") && request_id "$REQUEST" || exit 3
+plain "$STATE" || { echo "missing plain request state" >&2; exit 3; }
+REQUEST=$(cat "$STATE") && request_id "$REQUEST" || exit 3
 OUT=$REPORT/request-$REQUEST
 directory "$REPORT" && directory "$OUT" || exit 3
 for file in "$REPORT/install.log" "$REPORT/DONE" "$REPORT/FAILED"; do
@@ -342,13 +342,12 @@ die() {
 ok() {
   PHASE=receipt
   diagnostics after || true
-  # Consume the request before DONE: DONE never coexists with this .running marker.
-  [ "$(cat "$MARKER")" = "$REQUEST" ] && rm "$MARKER" && sync ||
-    die "operation verified; cannot consume this request durably"
   if [ -n "$SCREEN_PID" ] && { ! directory "$SCREEN_USB" || [ -e "$SCREEN_LOCK/removed" ]; }; then
     screen_stop
   fi
   receipt DONE "operation verified" || die "operation verified; DONE receipt not confirmed"
+  [ "$(cat "$STATE")" = "$REQUEST" ] && rm "$STATE" && sync ||
+    die "operation verified; cannot consume this request durably"
   say "done" || true
   trap 'screen_stop; exit 5' HUP INT TERM
   screen_complete || popup_done || true
@@ -1132,7 +1131,7 @@ finish() {
       # Put the recorded layer order back if that is exact; never force it.
       [ -z "$MOUNTS0" ] || restore_stack "$MOUNTS0" || true
       observed=$(mp_lines) || observed=unreadable
-      cleanup_failed "cannot verify restoration after stage $failed_phase; journal retained at $JOURNAL for RUN-YAFC-RECOVER after a restart or manual recovery; expected mounts [$MOUNTS0]; observed mounts [$observed]" 5
+      cleanup_failed "cannot verify restoration after stage $failed_phase; journal retained at $JOURNAL for recovery after a restart; expected mounts [$MOUNTS0]; observed mounts [$observed]" 5
     fi
   fi
   if [ "$journal_owned" != 1 ] && [ -n "$MOUNTS0" ]; then
@@ -1202,9 +1201,9 @@ if [ "$MODE" = recover ]; then
 fi
 
 ! exists "$JOURNAL" ||
-  abort "pending transaction from an interrupted request; preserve the logs and use RUN-YAFC-RECOVER" 3
+  abort "pending transaction from an interrupted request; preserve the logs and use recover mode" 3
 ! find_legacy_intent ||
-  abort "pending legacy rename intent; use RUN-YAFC-RECOVER" 3
+  abort "pending legacy rename intent; use recover mode" 3
 stack0=$(mp_lines) && validate_stack "$stack0" || {
   say "mount table at refusal (base device: ${BASEDEV:-not found}):"
   mount 2>/dev/null | awk -v root="$MP" '$2 == "on" && ($3 == root || index($3, root "/") == 1) &&

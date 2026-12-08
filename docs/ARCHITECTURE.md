@@ -200,13 +200,12 @@ known restore, is the next evidence step ([TESTING.md](TESTING.md)).
 
 ## The installer
 
-`installer/yafc-install.sh` runs under the jailbreak's USB hook. Exactly one marker selects a
-mode: `RUN-YAFC-REHEARSE`, `RUN-YAFC-INSTALL`, `RUN-YAFC-REMOVE`, `RUN-YAFC-REMOVE-HMI`,
-`RUN-YAFC-RECOVER`, or `RUN-YAFC-DISABLE`. Install is all-or-nothing: it journals the previous
-state, then writes and probes the slot library, publishes the HMI image, and commits the
+`installer/yafc-install.sh` runs under the jailbreak's USB hook. The package's `yafc-operation`
+selects install or remove automatically on insertion. Install is all-or-nothing: it journals the
+previous state, then writes and probes the slot library, publishes the HMI image, and commits the
 ownership record only after every check passes. A failure before the slot write (exit 8/9/10)
 leaves the slot untouched. A failure after the slot write rolls back to the journaled previous
-library bytes, or retains the journal for `RUN-YAFC-RECOVER` if the rollback cannot be verified.
+library bytes, or retains the journal for authenticated recovery if rollback cannot be verified.
 
 Rehearsal writes the current slot bytes and checks an HMI image without publishing it or seeding
 configuration. Removal replays only the mount layers that remain. Recovery restores the
@@ -215,7 +214,7 @@ authenticate, a file digest differs, or a layer is busy.
 
 Only the one recorded stock digest is accepted as an unowned slot; other firmware is refused
 until its digest is independently verified. An overlay that shadows a YAFC target path is
-refused. Receipts are per-request, keyed by a unique request ID in the `.running` marker.
+refused. Receipts are per-request, keyed by a unique request ID in the internal request state.
 See the [write order and receipts](INSTALL.md).
 
 Host tests cover these paths with mock mounts. Any run on a unit from this repository is

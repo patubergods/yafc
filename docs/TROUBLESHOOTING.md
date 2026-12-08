@@ -18,10 +18,8 @@ about 25 seconds; the new progress and restart behavior is **UNPROVEN** on a rad
 | `YAFC installed. Restart SYNC (hold Power and Seek-Right) to finish.` | The install finished and its own checks passed. | Hold Power + Seek-Right about 10 seconds. Check the camera while parked. |
 | `YAFC removed. Restart SYNC (hold Power and Seek-Right) to finish.` | The uninstall finished. The unit's own library is back and the overlay is gone. | Restart SYNC the same way. |
 | `YAFC install failed. See yafc-install/install.log on the USB stick.` (or `remove`, `rehearse`, ...) | The request stopped. Most failures leave the unit untouched. | Do not plug the stick in again. Read the logs below. |
-| `YAFC: no install or uninstall marker is armed on this USB stick, so nothing was changed.` | The stick was recognised but had nothing to do. The install marker is used up after a success. | Nothing is wrong. To install again, copy a fresh install zip onto the drive. |
-| `YAFC: an earlier request on this stick did not finish. Nothing was changed.` | The dispatcher already renamed the marker to `RUN-YAFC-*.running` before an earlier run stopped, so no marker is armed now. The request folder is kept as evidence. | Keep `yafc-install/`, restart SYNC to restore the boot layering, then use a fresh copy of the zip on a clean drive. |
-| `YAFC refused: more than one marker is on this stick.` | Two `RUN-YAFC-*` files were present. | Delete all but one. Nothing was changed. |
-| `YAFC refused: an earlier request on this stick did not finish.` | A `RUN-YAFC-*.running` file from an earlier failed run is still on the stick. It is kept on purpose as evidence. | Keep the logs, then use a fresh copy of the zip on a clean drive. |
+| Earlier request did not finish | Internal request state remains from a failed or interrupted run; the stick refuses repeats. | Preserve `yafc-install/`, restart SYNC, and follow [RECOVERY.md](RECOVERY.md) before retrying. |
+| Missing or invalid operation | The package is incomplete or its operation descriptor is invalid. | Preserve any diagnostics and use a complete package on a clean drive. |
 | `YAFC refused: yafc-install.sh is missing from this stick.` | The zip was not copied completely. | Copy the whole zip contents to the drive root again. |
 
 The message is a best-effort notice. If it does not appear, the logs on the stick still record
@@ -39,8 +37,8 @@ uploaded anywhere, and the project collects no telemetry.
 | `yafc-install/FAILED` | The reason a request failed. Presence means failure. |
 | `yafc-install/install.log` | Timestamped progress and diagnostics across requests. Open the matching request folder for the individual run and its command output. |
 | `yafc-install/request-<ID>/` | One folder per run. It holds that run's own `install.log` and, for installs, `probe.out` and `probe.err` (the loader check). |
-| `yafc-install/seen.log` | One line each time the stick was plugged in, including when nothing was armed or a request was refused. |
-| `RUN-YAFC-*.running` at the stick root | Left after a failure on purpose. It stops a half-finished request from repeating. Keep it. |
+| `yafc-install/seen.log` | Dispatcher diagnostics, including refused requests. |
+| `yafc-install/request.running` | Internal state retained after a failure or interruption. It stops that stick from repeating the request; preserve it with the logs. |
 
 To read a run, find the request ID in `DONE` or `FAILED`, then open the matching folder.
 The request log records the packaged release label when present, installer and payload-manifest
@@ -75,12 +73,12 @@ installing YAFC, remove them using their documented uninstallers, restart SYNC, 
 removal. Stop if you cannot verify it; do not force removal or manually delete their files.
 A working beta.9 install does not need reinstalling.
 
-- **Do not plug the stick in again and again.** A failed request keeps its `.running` marker, so
-  later insertions do nothing. See [EASY-INSTALL.md](EASY-INSTALL.md) for the one-shot rule.
-- **After a failure,** read `install.log`. If it says the slot library may have been written,
-  arm `RUN-YAFC-RECOVER` on a **fresh** stick (see [RECOVERY.md](RECOVERY.md)).
-- **If the picture is wrong and you want the factory camera back,** use the uninstall zip, or arm
-  `RUN-YAFC-DISABLE`, then restart SYNC.
+- **Do not plug a failed stick in again and again.** Internal request state blocks repeats.
+  Preserve the entire `yafc-install/` folder.
+- **After a failure,** read the matching `install.log`. If a journal remains, restart SYNC and
+  use authenticated recovery on a fresh stick before retrying; see [RECOVERY.md](RECOVERY.md).
+- **If the picture is wrong and you want the factory camera back,** use the uninstall zip, or
+  create the `DISABLE` switch as described in [RECOVERY.md](RECOVERY.md), then restart SYNC.
 - **If the unit misbehaves,** a soft reset (hold Power + Seek-Right about 10 seconds) restores
   the boot layering.
 

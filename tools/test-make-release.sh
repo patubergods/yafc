@@ -2,7 +2,7 @@
 # Host test for make-release.sh. It runs the assembly with a stub payload
 # (YAFC_SKIP_BUILD=1), so it needs no cross toolchain. The probe starts without
 # an execute bit, and USB assembly must not need chmod. Check two zips, each
-# with one marker, the stick layout at the root, no private tokens, concise
+# with its fixed operation, the stick layout at the root, no private tokens, concise
 # instructions, all source fragments and both checksum manifests. Build twice
 # with different umasks to check reproducibility.
 #
@@ -76,7 +76,7 @@ def bad(msg):
 def good(msg):
     print("ok   " + msg)
 
-VARIANTS = {"install": "INSTALL", "uninstall": "REMOVE"}
+VARIANTS = {"install": "install", "uninstall": "remove"}
 FORBIDDEN = re.compile(r"\bpat\b|PAT_|pat-rvc|patcam")
 HOSTPATH = re.compile(r"/home/|/Users/|/mnt/c/|[A-Za-z]:[\\/](?:Users|home|Windows)")
 TEXT_MAX = 46
@@ -120,17 +120,15 @@ for variant, entries in names.items():
     files = blobs[variant]
     if len(entries) != len(files):
         bad("%s zip repeats an entry" % variant)
-    want = "RUN-YAFC-" + VARIANTS[variant]
-    root = [n for n in entries if "/" not in n]
-    markers = [n for n in root if n.startswith("RUN-YAFC-")]
-    if markers == [want]:
-        good("%s zip has exactly one marker, %s" % (variant, want))
+    markers = [n for n in entries if n.split("/")[-1].startswith("RUN-YAFC-")]
+    if markers:
+        bad("%s zip contains obsolete markers: %s" % (variant, markers))
+    elif files.get("yafc-operation") != (VARIANTS[variant] + "\n").encode():
+        bad("%s zip has the wrong operation descriptor" % variant)
     else:
-        bad("%s zip markers %s, wanted [%s]" % (variant, markers, want))
+        good("%s zip has the correct operation and no markers" % variant)
     if any(n.endswith(".running") for n in entries):
-        bad("%s zip contains a .running marker" % variant)
-    else:
-        good("%s zip has no .running marker" % variant)
+        bad("%s zip contains request state" % variant)
 
     wrappers = sorted({n.split("/")[0] for n in entries if "/" in n})
     stray = [w for w in wrappers if w not in ("SyncMyMod", "yafc-payload", "tools")]
@@ -144,7 +142,7 @@ for variant, entries in names.items():
     required = ["SyncMyMod/autoinstall.sh", "SyncMyMod/.yafc-usb", "yafc-install.sh",
                 library, probe, "yafc-payload/README.txt", "yafc-payload/SHA256SUMS",
                 "yafc-payload/camera.conf", "tools/apply-hmi-fragments.sh",
-                "START-HERE.txt", "DISCLAIMER.txt", want]
+                "START-HERE.txt", "DISCLAIMER.txt", "yafc-operation"]
     missing = [r for r in required if r not in entries]
     if missing:
         bad("%s zip missing %s" % (variant, missing))
@@ -217,10 +215,10 @@ for variant, entries in names.items():
     prerequisite = start.find("BEFORE INSTALLING YAFC")
     if prerequisite < 0 or prerequisite > start.find("WHAT THIS STICK DOES"):
         bad("%s START-HERE.txt does not put the install prerequisite early" % variant)
-    if "RUN-YAFC-%s.running" % VARIANTS[variant] not in start:
-        bad("%s START-HERE.txt does not name its own .running marker" % variant)
+    if "yafc-install/request.running" not in start:
+        bad("%s START-HERE.txt does not name the request state" % variant)
     else:
-        good("%s START-HERE.txt names its own .running marker" % variant)
+        good("%s START-HERE.txt names the request state" % variant)
 
     readme = files.get("yafc-payload/README.txt", b"").decode("utf-8", "replace")
     for doc in ("INSTALL.md", "ARCHITECTURE.md", "CAMERA-PIPELINE.md", "RECOVERY.md",
@@ -268,8 +266,8 @@ sys.exit(1 if fails else 0)
 PY
 }
 
-if check "$WORK/a"; then ok "zip contents, markers, tokens and hashes"; else
-  no "zip contents, markers, tokens and hashes"; fi
+if check "$WORK/a"; then ok "zip contents, operations, tokens and hashes"; else
+  no "zip contents, operations, tokens and hashes"; fi
 
 if cmp -s "$WORK/a/SHA256SUMS" "$WORK/b/SHA256SUMS"; then
   ok "two runs give the same hashes"
