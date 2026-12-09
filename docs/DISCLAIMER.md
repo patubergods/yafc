@@ -56,7 +56,8 @@ no promise that anyone will read or act on a report. Features can change or disa
 The design was developed on the developer's 2020 Explorer ST. On that radio the packaged installer
 was run: install, uninstall and reinstall all completed. Testers later reported a beta.9 install
 after removing a third-party app store and a successful install on SYNC build 26057. These reports
-are not controlled compatibility verification and do not establish beta.10 radio results.
+are not controlled compatibility verification. The owner reported a successful beta.11 test install
+on that radio; beta.11 uninstall was not separately tested. Broad compatibility is not established.
 Other units, firmware versions and models can behave differently, and a wrong match can break things.
 See [STATUS.md](STATUS.md) for the evidence and its limits. Keep your own backups and
 know your way back **before** you start ([RECOVERY.md](RECOVERY.md)).

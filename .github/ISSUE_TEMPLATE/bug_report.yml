@@ -27,7 +27,7 @@ body:
     id: version
     attributes:
       label: Which zip and version?
-      description: For example YAFC-0.1.0-beta.3-install.zip
+      description: For example YAFC-0.1.0-beta.11-install.zip
     validations:
       required: true
   - type: input
@@ -40,8 +40,8 @@ body:
   - type: textarea
     id: message
     attributes:
-      label: What did the radio screen show, and how long after you plugged the stick in?
-      description: The exact message if there was one, or "nothing within two minutes".
+      label: What did FMods Installer or the radio screen show, and how long after you plugged the stick in?
+      description: Include the exact message, or say if no screen or popup appeared within two minutes. Two minutes is not a completion timeout.
     validations:
       required: true
   - type: textarea

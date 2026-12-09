@@ -81,13 +81,13 @@ WHAT THIS STICK DOES
 $what
 
 BEFORE YOU START
-The FMods jailbreak, USB installer and FMods Tools must already be set up on the radio.
+The FMods jailbreak, FMods Installer and FMods Tools must already be set up on the radio.
 Install only while parked.
 
 STEPS
-1. Back up the USB drive. Unzip to the root of a drive that already works with the USB hook.
+1. Back up the USB drive. Unzip to the root of a drive that already works with FMods Installer.
 2. Park with the brake held, turn the ignition on, wait for SYNC, then plug it in. Leave it alone.
-3. The FMods installer status screen should appear within about two minutes of insertion.
+3. The FMods Installer status screen should appear within about two minutes of insertion.
    If it cannot open, YAFC uses a result popup. Leave the drive connected while work is in progress.
    Do not assume work finished merely because two minutes passed.
 4. On success, if prompted, remove the USB; SYNC can restart automatically after the pull.

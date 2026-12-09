@@ -1,8 +1,7 @@
 # Dispatcher
 
-`yafc-dispatch.sh` is installed as `<USB>/SyncMyMod/autoinstall.sh`, the file the jailbreak's USB
-hook runs on every insertion. The package's `yafc-operation` selects its operation, so inserting
-the stick starts work without an arm marker.
+`yafc-dispatch.sh` is installed as `<USB>/SyncMyMod/autoinstall.sh`, which FMods Installer runs
+on insertion. The package's `yafc-operation` selects the operation.
 
 ## What it does
 
@@ -66,17 +65,17 @@ progress using `/fs/tmpfs/status`. Only verified success with the per-request re
 and flushed can reach the remove-USB prompt and `REBOOT`, after observation that the actual USB
 root was removed. Failure, interruption, timeout, unavailable USB observation and other modes
 never request automatic restart. If the screen cannot take over, the existing popup and manual
-restart remain the fallback. This screen and automatic restart are **UNPROVEN** on a radio.
+restart remain the fallback. The beta.11 test install screen and restart flow were reported working
+on one radio; beta.11 uninstall was not separately tested.
 
 - Success: "YAFC installed. Restart SYNC (hold Power and Seek-Right) to finish." There are
   removed, rehearsal, recover and disabled variants.
 - Failure: "YAFC install failed. See yafc-install/install.log on the USB stick."
 - A retained request or invalid package is refused; inspect the dispatcher log.
 
-Expect a message within about two minutes of plugging the drive in (install measured about 40 s to
-2 min). If no message appears, the logs still say what happened. The popup is `host-verified`
-against a fake `utserviceutility`; whether the text appears on every radio is **UNPROVEN** beyond
-the one radio.
+Expect the FMods Installer screen within about two minutes of insertion, or a result popup if the
+screen cannot open. Two minutes is not a completion timeout. The popup is `host-verified` against
+a fake `utserviceutility`; whether the text appears on every radio is **UNPROVEN**.
 
 ## Where the logs are
 

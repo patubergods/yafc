@@ -6,7 +6,8 @@ video appeared early, before SYNC finished starting. The 360 view, parking senso
 view-selection buttons appeared later as the interface loaded. On that vehicle the packaged
 installer has been run on one radio (install, uninstall and reinstall). Later tester reports
 include a beta.9 install after a third-party app store was removed, and a successful install on
-SYNC build 26057. These reports do not establish broad compatibility or verify beta.10 on a radio.
+SYNC build 26057. The beta.11 test install and FMods Installer screen were reported working on
+one radio. These reports do not establish broad compatibility or separately verify beta.11 uninstall.
 
 > **WARNING: install and use at your own risk.** YAFC is an unofficial hobby project provided
 > **AS IS, without warranty of any kind, express or implied. No support is provided.**
@@ -22,12 +23,9 @@ SYNC build 26057. These reports do not establish broad compatibility or verify b
 **Just want to install it?** The install and uninstall downloads and instructions are in
 [EASY-INSTALL.md](docs/EASY-INSTALL.md). The rest of this page is the detail.
 
-**YAFC 0.1.0-beta.10 — Final Beta** is suitable for broader testing, not a stable release or a
+**YAFC 0.1.0-beta.11 — Final Beta** is suitable for broader testing, not a stable release or a
 compatibility guarantee. Major issues may be fixed, but no updates are promised. A working
 beta.9 install does not need reinstalling.
-
-The marker-free USB instructions below describe the unreleased source tree, not the published
-beta.10 ZIPs. Beta.10 retains its original one-shot marker interface.
 
 **Before installing:** Other fullscreen camera mods and third-party app stores have caused
 install conflicts. Remove them using their documented uninstallers, then restart SYNC. Stop
@@ -51,8 +49,8 @@ unit: nothing Ford ships is redistributed here. See
    the loader probe (needs clang, lld, LLVM tools, Python 3, ARM cross GCC and binutils).
 2. `sh tools/make-usb.sh <mount-point> install` — assemble an install stick, or use `remove`
    for an uninstall stick. See [RELEASE.md](docs/RELEASE.md) for ZIP assembly.
-3. Insert the drive. The package selects the operation; no
-   marker is needed. Keep the drive connected until a terminal message or remove-USB prompt.
+3. Insert the drive. FMods Installer starts the selected operation. Keep the drive connected
+   until a terminal message or remove-USB prompt.
 4. On success, remove the drive when prompted. The optional FMods screen can restart SYNC after
    removal; otherwise restart manually. Check the matching receipt and camera while parked.
    Each later insertion starts the same operation again. A failed or interrupted request blocks
@@ -63,9 +61,10 @@ Full details, including the exact write order and what each receipt means:
 
 ## Troubleshooting and bug reports
 
-Expect a success or failure message on the radio screen within about two minutes of plugging the
-stick in. If the install fails, **do not plug the stick in again**; read `yafc-install/install.log`.
-Every log is in `yafc-install/` at the stick root; see [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+Expect the FMods Installer screen within about two minutes, or a result popup if it cannot open.
+Two minutes is not a completion timeout. If the install fails, **do not plug the stick in again**;
+read `yafc-install/install.log`. Every log is in `yafc-install/` at the stick root; see
+[TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 The [issue tracker](https://github.com/patubergods/yafc/issues/new/choose) is for bug reports
 only, not support; no reply or fix is promised. If reporting a bug, attach the whole

@@ -2,7 +2,7 @@
 
 These files hold the HMI edits that YAFC applies to your own copy of four Ford QML files. They contain our code and short anchor strings only. They contain no Ford file. The directory also holds YAFC's own Hero icon artwork under `icons/`, described below. The full description is in [../../docs/HMI-PATCH.md](../../docs/HMI-PATCH.md).
 
-`tools/apply-hmi-fragments.sh` (POSIX sh and awk) reads the `*.fragment` files. The installer requires the complete set and applies it only to copies of the unit's stock HMI. The applier refuses a missing or duplicate anchor and leaves that target unedited. Host tests use synthetic stock-like files; the public fragments have not been applied to an actual radio.
+`tools/apply-hmi-fragments.sh` (POSIX sh and awk) reads the `*.fragment` files. The installer requires the complete set and applies it only to copies of the unit's stock HMI. The applier refuses a missing or duplicate anchor and leaves that target unedited. Host tests use synthetic stock-like files. A published overlay built from the radio's own files was used on one radio.
 
 ## Format
 
@@ -66,8 +66,8 @@ all ten files, verifies each against `yafc-payload/SHA256SUMS`, stages them into
 the HMI image and reads them back. Another overlay that provides or obscures one
 of these paths is refused.
 
-Both front and rear Hero selectors use `parkingfeatures/icon_hero_view`. The prior artwork was
-seen on a 2020 Explorer ST after the 2026-11-27 install. The replacement is **UNPROVEN** on a radio.
+Both front and rear Hero selectors use `parkingfeatures/icon_hero_view`. The replacement artwork
+was reported working in the beta.11 test install on one radio.
 
 ## Rules for new fragments
 

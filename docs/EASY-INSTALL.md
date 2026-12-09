@@ -10,18 +10,16 @@
 This page is the short version: download a file, put it on a USB drive, plug it in. You do not
 need a build, a terminal or a laptop that can talk to the car.
 
-**Read this before you start.** YAFC 0.1.0-beta.10 is the unfinished Final Beta. The design was
+**Read this before you start.** YAFC 0.1.0-beta.11 is the unfinished Final Beta. The design was
 developed and tested on the developer's **2020 Ford Explorer ST** with the 10-inch portrait screen.
-On that radio the packaged installer completed install, uninstall and reinstall, and the owner saw
-the views and controls work. Testers later reported a beta.9 install after removing a third-party
-app store and a successful install on SYNC build 26057. These reports do not establish broad
-compatibility or verify beta.10 on a radio. The rear camera is safety-critical: a failure can
-obscure or interrupt it. Install only while parked and at your own risk. Keep the uninstall zip handy.
+On that radio an earlier packaged installer completed install, uninstall and reinstall. The owner
+reported that a beta.11 test install worked, including the FMods Installer screen and restart flow.
+Testers also reported a beta.9 install after removing a third-party app store and a successful
+install on SYNC build 26057. These reports do not establish broad compatibility; beta.11 uninstall
+was not separately tested on a radio. The rear camera is safety-critical: a failure can obscure or
+interrupt it. Install only while parked and at your own risk. Keep the uninstall zip handy.
 
 If beta.9 is working, you do not need to reinstall.
-
-The marker-free instructions below describe the unreleased source tree. The published beta.10
-ZIPs retain their original marker-based instructions; follow the `START-HERE.txt` in that ZIP.
 
 ## Before you begin
 
@@ -60,8 +58,8 @@ Get the install and uninstall zip for the same version from
    - **Mac:** Double-click the zip, then copy the extracted contents.
 
    The drive should contain `SyncMyMod`, `yafc-install.sh`, `yafc-payload`, `tools`,
-   `yafc-operation` and `START-HERE.txt`. No marker is needed. Wait for copying to finish, then
-   safely eject the drive before unplugging it.
+   `yafc-operation` and `START-HERE.txt`. Wait for copying to finish, then safely eject the drive
+   before unplugging it.
 2. Park the car, switch the ignition on and wait for SYNC to finish starting.
 3. Plug the drive in. The FMods installer status screen should appear within about two
    minutes. If it cannot open, YAFC uses a popup for the result instead. Leave the drive
@@ -76,9 +74,9 @@ Get the install and uninstall zip for the same version from
 
 ## How to tell whether it worked
 
-The radio may show FMods progress followed by a remove-USB prompt on success, or a success or
-failure popup. If the optional screen cannot take over, use the popup and manual restart.
-The screen and automatic restart are **UNPROVEN** on a radio.
+The radio may show FMods Installer progress followed by a remove-USB prompt on success, or a
+success or failure popup. If the screen cannot open, use the popup and manual restart. The beta.11
+test install screen and restart flow were reported working on one radio; uninstall was not separately tested.
 
 Then look on the USB drive:
 
@@ -150,10 +148,11 @@ camera popup draws around it. Do not rely on it while maneuvering.
 **What USB drive and format?** Use the same type of drive and format that already work with
 FMods (see "Before you begin"). YAFC has no format of its own.
 
-**Is it tested?** The packaged installer completed install, uninstall and reinstall on one
-2020 Explorer ST. Testers later reported a beta.9 install after removing a third-party app store
-and a successful install on SYNC build 26057. These reports are not controlled compatibility
-verification and do not verify beta.10 on a radio. See [STATUS.md](STATUS.md) for evidence limits.
+**Is it tested?** An earlier packaged installer completed install, uninstall and reinstall on one
+2020 Explorer ST. The owner reported a successful beta.11 test install on that radio. Testers also
+reported a beta.9 install after removing a third-party app store and a successful install on SYNC
+build 26057. These reports are not controlled compatibility verification; beta.11 uninstall was
+not separately tested on a radio. See [STATUS.md](STATUS.md) for evidence limits.
 
 **Where do the logs go?** Into the folder `yafc-install/` on the USB drive: `DONE`, `FAILED`,
 `install.log`, `request-<ID>/` and `seen.log`. YAFC does not upload logs or collect telemetry.

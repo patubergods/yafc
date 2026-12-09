@@ -6,12 +6,12 @@ at your own risk. Read [DISCLAIMER.md](DISCLAIMER.md) and [SAFETY.md](SAFETY.md)
 
 ## What you should see after plugging the stick in
 
-An optional FMods screen may show progress during a normal install or uninstall. Leave the drive
-connected while work is in progress. On success, if prompted, remove it; SYNC can restart
-after the pull. If the screen is unavailable, use the success popup and restart manually.
-Failure never triggers an automatic restart. A two-minute timeout does not establish completion.
-On the one radio previously tested, install took about 40 seconds to two minutes and uninstall
-about 25 seconds; the new progress and restart behavior is **UNPROVEN** on a radio.
+The FMods Installer screen should appear within about two minutes during a normal install or
+uninstall. Leave the drive connected while work is in progress. On success, if prompted, remove
+it; SYNC can restart after the pull. If the screen is unavailable, use the result popup and restart
+manually after success. Failure never triggers an automatic restart. Two minutes is not a
+completion timeout. The beta.11 test install screen and restart flow were reported working on one
+radio; beta.11 uninstall was not separately tested.
 
 | Message on the radio screen | What it means | What to do |
 |---|---|---|
