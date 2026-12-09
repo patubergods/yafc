@@ -21,7 +21,7 @@ layout and controls. The slot file and HMI image remain installed. To re-enable 
 rm /fs/rwdata/yafc/DISABLE
 ```
 
-Writing the marker needs no mount work. The library checks it when the camera process starts,
+Writing the switch needs no mount work. The library checks it when the camera process starts,
 not on every frame. Do not count on closing and reopening the popup to restart that process.
 
 ## 2. RECOVER - interrupted install or remove

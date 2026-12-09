@@ -1,6 +1,6 @@
 # Status
 
-YAFC 0.1.0-beta.10 is the Final Beta, provided AS IS without warranty express or implied. Install
+YAFC 0.1.0-beta.11 is the Final Beta, provided AS IS without warranty express or implied. Install
 and use it at your own risk; no support is provided. A working beta.9 install need not be
 reinstalled. Evidence labels distinguish observations from host checks and unproven behavior.
 
@@ -10,9 +10,11 @@ The packaged installer was run on one 2020 Explorer ST (10-inch portrait): insta
 reinstall all completed, and the owner saw every front and rear view, the view selector, Zoomed
 View, the Hero icon and the "Please wait" cover work after the install. That is **verified on one
 radio**. Testers later reported a beta.9 install after removing a third-party app store and a
-successful install on SYNC build 26057. These reports are not controlled compatibility verification
-and do not establish beta.10 radio results. Authenticated recovery, the DISABLE kill switch live,
-rehearsal on a radio, the marker-free package interface, and the QNX items below stay **UNPROVEN**.
+successful install on SYNC build 26057. The owner reported that a beta.11 test install worked on
+one radio, including the FMods Installer screen, restart flow and new Hero icon. These reports do
+not establish broad compatibility; beta.11 uninstall was not separately tested on a radio.
+Authenticated recovery, the DISABLE kill switch live, rehearsal on a radio, and the QNX items below
+stay **UNPROVEN**.
 
 Other fullscreen camera mods and third-party app stores have shown install conflicts. Before
 installing YAFC, remove them with their documented uninstallers and restart SYNC. Stop if clean
@@ -32,18 +34,18 @@ removal cannot be verified; do not force removal or manually delete their files.
 | Ownership model (recorded stock digest, own-slot-only) | Host-verified. Only the one recorded stock digest accepted as unowned. **UNPROVEN** on a unit. |
 | Shadowing-overlay refusal | Host-verified as mock mounts. The mock now reproduces the radio's trailing-space mount line and refuses a second mount of an image already on the slot. The inspection runs after the mount stack is reduced, because the radio refuses to mount an image that is already mounted. **UNPROVEN** on a unit. |
 | Base partition and station logo mount | The installer detects the one `/dev/hdNtM` partition at `/fs/mp` and unmounts and remounts the unit's `station_logos.img` with stock options around layer work, including rollback and recovery. The diagnostic log records mounts at and below `/fs/mp`. **Host-verified** with mock mounts (logo mount, alternate base numbers, malformed stacks). |
-| Request-ID receipts | Per-request report directory and timestamp key; failed or interrupted requests retain internal state and block repeats. The marker-free interface is **UNPROVEN** on a radio. Earlier install, uninstall and reinstall runs each wrote `request-<ID>/` receipts on one radio (2026-11-27). |
+| Request-ID receipts | Per-request report directory and timestamp key; failed or interrupted requests retain internal state and block repeats. Earlier install, uninstall and reinstall runs each wrote `request-<ID>/` receipts on one radio (2026-11-27). |
 | Detailed request diagnostics | **Host-verified** with mock radio commands, including preflight refusal, successful transactions and rollback. The expanded log has not run on a radio: **UNPROVEN**. |
 | Session/ready handshake (popup/native) | Host-verified: the fragment code reads and writes the session, mailbox and ready files; the native writes session and ready after a post. **Verified on one radio** (2026-11-27): Zoomed View stayed correct after the fix, so the popup kept renewing while Ford's report differed. The ready-file `LEASE_MS` expiry itself was not observed and is **UNPROVEN**. |
 | QNX behaviours | DL_DEBUG=libs trace format, dladdr paths, -o before mount order, file-image mount listing, busy layers after restart: **UNPROVEN** on a radio. A second read-only mount of an image already mounted at `/fs/mp` is **verified on one radio to fail** with `Resource busy`; the installer now inspects only unmounted candidates. The radio's `mount` line ends in a trailing space when there is no mode flag: **verified on one radio**. |
 | Loader probe | **host-verified** as a build; its own output format is documented from the source. **UNPROVEN** on a unit. |
 | HMI fragments and USB image path | Host tests use synthetic stock-like QML, JavaScript stubs and mock image mounts. **Verified on one radio** (2026-11-27): the published overlay built from the radio's own files was in use after the install. Other firmware is **UNPROVEN**. |
-| Hero icon artwork | **Host-verified**: ten 50×50 RGBA PNGs (day/night, five states), payload digests, staging, mock image read-back and packaged bytes. The prior artwork was **verified on one radio** (2026-11-27); the replacement artwork is **UNPROVEN** on a radio. |
+| Hero icon artwork | **Host-verified**: ten 50×50 RGBA PNGs (day/night, five states), payload digests, staging, mock image read-back and packaged bytes. The replacement artwork was reported working in the beta.11 test install on one radio. |
 | Live view mailbox and compose band | **host-verified** (parser cases in the host suite). **Verified on one radio** (2026-11-27): the published layout held after the install and the compose band behaved as intended. A record now holds until a newer record replaces it, the session changes, `DISABLE` is set, or the popup writes `compose=0`; `LEASE_MS` only gates the ready file. |
 | View selectors, Zoomed View sync, "Please wait..." cover | **Verified on one radio** (2026-11-27): the owner saw every front and rear view, the view selector, Zoomed View and the "Please wait" cover work after the install; front crops were checked by eye only. **UNPROVEN** on any other firmware. |
 | `scale_quality` (Screen property 56) | **host-verified**: default 2 when the key is absent, 0 sends nothing, 1 is fastest; applied to the camera window and the second view, and the camera window gets Ford's default back when composition ends or `DISABLE` is set. Seeded `camera.conf` documents it. **UNPROVEN** on a radio. |
 | On-screen installer notices | The dispatcher and worker use `utserviceutility` for best-effort notices, bounded to 5 seconds. Whether every notice appears on other radios is **UNPROVEN**. |
-| Optional FMods installer screen | Progress and automatic restart after a successful normal install or uninstall, persisted receipt and observed USB removal are **UNPROVEN** on a radio. The popup and manual restart remain the fallback; failures do not trigger automatic restart. |
+| FMods Installer screen | The owner reported that the beta.11 test install screen and restart flow worked on one radio. Beta.11 uninstall was not separately tested. The popup and manual restart remain the fallback; failures do not trigger automatic restart. |
 | Boot hook | **removed**. It was dropped when the design moved to the slot library; there is nothing to install at boot. |
 
 ## What is verified on one radio
@@ -62,7 +64,7 @@ These are one unit's observations, not a specification.
 
 ## What is not established
 
-- Controlled compatibility across other vehicles and firmware, including beta.10 radio behavior.
+- Controlled compatibility across other vehicles and firmware, and a separate beta.11 uninstall radio test.
 - Loader binding of `libyafc.so` inside the camera on the observed build. This is exactly what the
   probe is for.
 - Whether the camera keeps post-and-flip through the composed rectangle without a stall, and how

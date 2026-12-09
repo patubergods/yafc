@@ -15,11 +15,12 @@ repository does not paper over it.
 
 The installer suite also checks the retained diagnostic log for successful and refused requests.
 The release test checks the `YAFC-VERSION` label in both ZIPs.
-The optional FMods progress screen and automatic restart require radio verification. For normal
-install and uninstall, check that the remove prompt follows successful receipt persistence, and
-that restart follows removal of the actual USB drive. Check failure, interruption, unavailable
-screen, unavailable USB observation, timeout and non-install/remove modes do not auto restart;
-the popup and manual restart remain the fallback.
+The beta.11 test install's FMods Installer screen and restart flow were reported working on one
+radio; beta.11 uninstall was not separately tested. For normal install and uninstall, check that
+the remove prompt follows successful receipt persistence, and restart follows removal of the
+actual USB drive. Check failure, interruption, unavailable screen, unavailable USB observation,
+timeout and non-install/remove modes do not auto restart; the popup and manual restart remain the
+fallback.
 
 Run them in WSL Ubuntu from the repository root. The installer suite needs `dash`, `openssl`,
 `tar`, Node.js and Python 3. If WSL has no `node`, the suite uses Windows `node.exe` on PATH.
@@ -66,7 +67,7 @@ it. Record the result either way.
 | Host suite | the tables above | logic, arithmetic, write order, refusals |
 | Probe on the unit | `slotprobe` in the slot | the loader binds us, and what it binds; the `DL_DEBUG=libs` trace format and `dladdr` paths |
 | Rehearsal | developer rehearsal mode | rewrites the current slot bytes and builds and reads back the HMI image without publishing; **UNPROVEN** on a radio |
-| Real install | install package | the library and USB HMI image on that unit, the session/ready handshake and the on-screen notice; an earlier package was **verified on one radio** (2026-11-27). The marker-free package is **UNPROVEN** on a radio. |
+| Real install | install package | the library and USB HMI image on that unit, the session/ready handshake and the on-screen notice; an earlier package was **verified on one radio** (2026-11-27), and the beta.11 test install was reported working on that radio. |
 | Recovery | developer recovery mode | the journaled state is restored from an interrupted request; **UNPROVEN** on a radio |
 
 ## Only a unit can show

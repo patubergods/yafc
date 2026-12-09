@@ -1,17 +1,14 @@
 # Installing
 
-The installer runs on the unit under the jailbreak's USB hook. Each package selects its operation
-and starts it on insertion, without an arm marker. Reinsertion after success starts it again.
-
-This page describes the unreleased source tree. Published beta.10 ZIPs retain their original
-marker-based interface; follow their bundled instructions instead.
+FMods Installer starts the package's selected operation on insertion. Reinsertion after success
+starts it again.
 
 Just want a file to put on a USB drive, with no build? Start at
 [EASY-INSTALL.md](EASY-INSTALL.md); this page is the detail behind it.
 
 Use is at your own risk, with no warranty, no support and no liability. See [SAFETY.md](SAFETY.md).
 
-YAFC 0.1.0-beta.10 is the Final Beta; install and use it at your own risk. A working beta.9
+YAFC 0.1.0-beta.11 is the Final Beta; install and use it at your own risk. A working beta.9
 install does not need reinstalling. Before installing, remove other fullscreen camera mods and
 third-party app stores with their documented uninstallers, then restart SYNC. They have shown
 install conflicts. Stop if clean removal cannot be verified; do not force removal or manually
@@ -66,8 +63,9 @@ install, uninstall and reinstall all completed, and the owner saw the front and 
 view selector, Zoomed View, the Hero icon and the "Please wait" cover work after the install.
 That is **verified on one radio**. Testers later reported a beta.9 install after removing a
 third-party app store and a successful install on SYNC build 26057. These reports do not establish
-broad compatibility or verify beta.10 on a radio. Authenticated recovery, the DISABLE kill switch
-live, rehearsal and the marker-free interface on a radio, and the QNX items below remain **UNPROVEN**.
+broad compatibility. The owner reported a successful beta.11 test install on one radio; beta.11
+uninstall was not separately tested. Authenticated recovery, the DISABLE kill switch live,
+rehearsal on a radio, and the QNX items below remain **UNPROVEN**.
 
 **UNPROVEN:** the following QNX behaviours on a radio:
 - the `DL_DEBUG=libs` loader trace format used by the probe;
@@ -79,11 +77,10 @@ live, rehearsal and the marker-free interface on a radio, and the QNX items belo
 
 ### On-screen notices and logs
 
-Both the dispatcher and the worker show a message on the radio through the `utserviceutility`
-popup, best effort and bounded to 5 seconds; it never changes the outcome. A success, failure,
-removed, rehearsal, recover or disabled variant may appear within about two minutes of plugging the
-drive in; the dispatcher also reports refusals. Whether the text appears on every radio is
-**UNPROVEN** beyond the one radio; the popup itself is `host-verified` against a fake `utserviceutility`.
+Expect the FMods Installer screen within about two minutes of insertion for a normal install or
+uninstall, or a result popup if the screen cannot open. Two minutes is not a completion timeout.
+The dispatcher and worker also show best-effort `utserviceutility` popups, bounded to 5 seconds;
+they never change the outcome. Whether notices appear on every radio is **UNPROVEN**.
 
 The receipts are in `yafc-install/` at the stick root: `DONE`, `FAILED`, `install.log`,
 `request-<ID>/` (its own `install.log`, `probe.out`, `probe.err`, `DONE` or `FAILED`) and
@@ -139,7 +136,7 @@ cross-process liveness proof. `DISABLE` prevents new requests but does not kill 
 3. Refuses if the base device or the recovery scripts do not check out.
 4. Unmounts the image layers in the captured `/fs/mp` stack, leaving the base device.
 5. On install, copies the staged config to `/fs/rwdata/yafc/camera.conf` only if it is absent.
-   An existing configuration and any `DISABLE` marker stay intact.
+   An existing configuration and any `DISABLE` file stay intact.
 6. On install, preserves the unit's own library as `libRCN_DiagnosticsOld.so` if needed, writes
    the new library and checks the loader probe. A probe failure restores the stock library.
    Rehearsal writes the current slot bytes instead and does not run the installed-pair probe.
@@ -178,13 +175,12 @@ are milestones, not time estimates. On failure it sends an error notice and show
 log location. If the progress screen is unavailable, use the success popup and reboot manually
 (Power + Seek-Right). Failure never triggers an automatic restart. Check the matching request
 receipt and the camera with the vehicle stationary. If the picture is wrong, use
-`/fs/rwdata/yafc/DISABLE` and restart as described in [RECOVERY.md](RECOVERY.md). The optional
-screen and automatic restart are **UNPROVEN** on a radio.
+`/fs/rwdata/yafc/DISABLE` and restart as described in [RECOVERY.md](RECOVERY.md). The beta.11
+test install screen and restart flow were reported working on one radio; uninstall was not separately tested.
 
 ## The on-screen edits
 
 `install` applies the fragments to copies of the unit's own four stock files and publishes the
 image. `rehearse` builds the image without publishing. Use a source-built `remove-hmi` stick to
-undo only the HMI; the uninstall package removes both library and HMI. The public installer's
-beta.10 USB image path is **UNPROVEN on a radio**. See [HMI-PATCH.md](HMI-PATCH.md)
-and [RECOVERY.md](RECOVERY.md).
+undo only the HMI; the uninstall package removes both library and HMI. See
+[HMI-PATCH.md](HMI-PATCH.md) and [RECOVERY.md](RECOVERY.md).

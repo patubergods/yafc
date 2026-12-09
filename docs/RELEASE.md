@@ -3,9 +3,6 @@
 How the two ready-made zips are built and published. The build script does not run on a radio, and no zip
 is ever committed: `dist/` is ignored, and the zips are attached to a GitHub release.
 
-This page describes unreleased source behavior. Published beta.10 assets retain their original
-marker-based interface and are not replaced by these changes.
-
 ## What comes out
 
 | File | Selected operation | What the reader gets |
@@ -78,19 +75,19 @@ host test only; never publish a build made that way.
    build.
 
 Tags are named `v<major>.<minor>.<patch>-beta.<n>`; the version string in the zip names is the
-same without the leading `v`, for example tag `v0.1.0-beta.10` with
-`YAFC-0.1.0-beta.10-install.zip`.
+same without the leading `v`, for example tag `v0.1.0-beta.11` with
+`YAFC-0.1.0-beta.11-install.zip`.
 
 ## Publish
 
 Attach the zips to a release. Do not commit them.
 
 ```
-gh release create v0.1.0-beta.10 \
-  dist/YAFC-0.1.0-beta.10-install.zip \
-  dist/YAFC-0.1.0-beta.10-uninstall.zip \
+gh release create v0.1.0-beta.11 \
+  dist/YAFC-0.1.0-beta.11-install.zip \
+  dist/YAFC-0.1.0-beta.11-uninstall.zip \
   dist/SHA256SUMS \
-  --title "YAFC 0.1.0-beta.10 — Final Beta" \
+  --title "YAFC 0.1.0-beta.11 — Final Beta" \
   --prerelease \
   --notes-file release-notes.txt
 ```
@@ -102,5 +99,6 @@ conflict prerequisite above, and say a working beta.9 does not need reinstalling
 
 Distinguish the development-vehicle history from tester reports: beta.9 installed after one
 third-party store was removed, and another tester reported a successful install on SYNC build
-26057. These are reports, not controlled verification or broad compatibility evidence. Do not
-claim they prove the exact beta.10 zips ran on a radio. Link the disclaimer and installation guide.
+26057. The owner reported a successful beta.11 test install on one radio; the beta.11 uninstall
+ZIP was not separately tested on a radio. These reports do not establish broad compatibility.
+Link the disclaimer and installation guide.

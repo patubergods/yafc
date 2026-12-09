@@ -3,18 +3,16 @@
 Dates are UTC. This project was split out of a larger project that also covers the vehicle's other
 mods; anything before the split is not part of this repository.
 
-## Unreleased
+## YAFC 0.1.0-beta.11 — Final Beta
 
-- Install and uninstall packages now select their operation without an arm marker. Each
-  successful insertion can be repeated; failed or interrupted requests retain internal state
-  and refuse repeats. Request diagnostics and authenticated rollback remain available. This
-  package behavior is **UNPROVEN** on a radio.
-
-- Add optional FMods progress for normal install and uninstall, with release title, developer
-  credit, phase milestones and an error notice. After verified success and a persisted receipt,
-  the screen prompts for USB removal and can restart SYNC after the actual drive is removed.
+- Install and uninstall packages select their operation on insertion. A successful operation can
+  run again on reinsertion; failed or interrupted requests retain internal state and block repeats.
+  Request diagnostics and authenticated recovery remain available.
+- FMods Installer shows progress for normal install and uninstall. After verified success and a
+  persisted receipt, it prompts for USB removal and can restart SYNC after the drive is removed.
   Failure never triggers automatic restart; the popup and manual restart remain the fallback.
-  This behavior is **UNPROVEN** on a radio.
+- The owner reported a successful beta.11 test install on one radio, including the FMods Installer
+  screen, restart flow and new Hero icon. Beta.11 uninstall was not separately tested on a radio.
 
 ## YAFC 0.1.0-beta.10 — Final Beta
 
@@ -30,10 +28,8 @@ removal. If verification is not possible, stop; do not force removal or manually
 Testers reported a beta.9 install after a third-party app store was removed and a successful install
 on SYNC build 26057. These reports do not establish broad compatibility or beta.10 radio results.
 
-- The dispatcher now recognises a stick whose only leftover is `RUN-YAFC-*.running`, from a run
-  that stopped after the marker was consumed. It says the earlier request did not finish and
-  names its request ID, instead of reporting "no marker, nothing done", which looked like an
-  unused stick.
+- The dispatcher reports an unfinished earlier request and its request ID instead of treating the
+  stick as unused.
 
 - Expand per-request installer logs on success and failure. Record the packaged release label,
   installer and payload-manifest hashes, available SYNC build, mount state, ownership, preflight,
@@ -76,10 +72,8 @@ on SYNC build 26057. These reports do not establish broad compatibility or beta.
   it.
 - The original Hero icon artwork is now in use: the selector points Hero at
   `parkingfeatures/icon_hero_view`.
-- The installer shows an on-screen notice from both the dispatcher and the worker through the
-  `utserviceutility` popup, best effort and bounded to 5 seconds. Success, failure, removed,
-  rehearsal, recover and disabled variants, plus no-marker, more-than-one-marker, earlier
-  `.running`, non-plain-file marker and missing `yafc-install.sh` refusals from the dispatcher.
+- The installer shows best-effort on-screen notices from both the dispatcher and worker through
+  `utserviceutility`, including operation results and dispatcher refusals.
 - `START-HERE.txt` now describes the two-minute message and lists the logs in `yafc-install/`.
 - Added the issue templates and `docs/TROUBLESHOOTING.md`.
 - Released `v0.1.0-beta.3` as a GitHub prerelease with the install and uninstall zips and
@@ -154,9 +148,7 @@ supported" before the installer runs. The fixed installer has not been run on a 
   independently verified.
 - Added shadowing-overlay refusal. Before any write, every other `overlay*.img` is mounted
   read-only and checked. An overlay that provides or obscures a YAFC target path is refused.
-- Added per-request receipts. Each receipt is in a request-specific directory under
-  `yafc-install/request-<id>/`. The `.running` marker carries a unique request ID and is consumed
-  only when `DONE` is written.
+- Added per-request receipts in `yafc-install/request-<id>/`, keyed by a unique request ID.
 - Added the session/ready handshake. The native writes `/fs/tmpfs/yafc-session` at start. The
   popup prefixes every mailbox record with the session and an advancing sequence number. The
   native echoes the accepted record in `/fs/tmpfs/yafc-ready` after a successful post. The popup
@@ -240,8 +232,7 @@ supported" before the installer runs. The fixed installer has not been run on a 
 - The bay (360 panel) is created as a child window of the camera window and joined to a window
   group, so it inherits the camera's visibility and cannot be left on screen.
 - The installer was rebuilt: one worker, four modes at that time (`install`, `rehearse`, `remove`,
-  `disable`), one marker each, a preserved copy of the unit's own library, a probe before the marker
-  is consumed, recovery-script hashes, and receipts.
+  `disable`), a preserved copy of the unit's own library, a probe, recovery-script hashes and receipts.
 - A `rehearse` mode writes the unit's own bytes through the real write path, so the whole
   installer can be exercised without changing the picture.
 - The standalone test rigs are replaced by one host suite, and the installer and the fragment
